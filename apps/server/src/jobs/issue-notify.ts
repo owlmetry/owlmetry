@@ -3,6 +3,7 @@ import { projects, issues, apps } from "@owlmetry/db";
 import type { IssueAlertFrequency } from "@owlmetry/shared";
 import type { JobHandler } from "../services/job-runner.js";
 import type { NotificationDispatcher } from "../services/notifications/dispatcher.js";
+import { formatAppLabel } from "../services/notifications/app-label.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 
 const FREQUENCY_INTERVAL_MS: Record<Exclude<IssueAlertFrequency, "none">, number> = {
@@ -103,7 +104,7 @@ export function issueNotifyHandler(dispatcher: NotificationDispatcher): JobHandl
         userIds: memberUserIds,
         teamId: project.team_id,
         payload: {
-          title: `${qualifyingIssues.length} ${issueWord} in ${project.name}`,
+          title: `${qualifyingIssues.length} ${issueWord} in ${formatAppLabel(issueList.map((i) => i.app_name))}`,
           body: issueList
             .slice(0, 3)
             .map((i) => `${i.status === "regressed" ? "🔄" : "🆕"} ${i.title}`)

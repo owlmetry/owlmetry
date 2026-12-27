@@ -84,7 +84,7 @@ describe("issue_scan → issue.new dispatch", () => {
     `;
     expect(inbox).toHaveLength(1);
     expect(inbox[0].team_id).toBe(teamId);
-    expect(inbox[0].title).toBe("1 new issue");
+    expect(inbox[0].title).toBe("1 new issue in Test App");
     const data = inbox[0].data as { counts: { new: number; regressed: number } };
     expect(data.counts).toEqual({ new: 1, regressed: 0 });
   });
@@ -135,7 +135,7 @@ describe("issue_scan → issue.new dispatch", () => {
     const [notif] = await dbClient`
       SELECT title, data FROM notifications WHERE type = 'issue.new'
     `;
-    expect(notif.title).toBe("1 regressed");
+    expect(notif.title).toBe("1 regressed in Test App");
     const data = notif.data as { counts: { new: number; regressed: number } };
     expect(data.counts).toEqual({ new: 0, regressed: 1 });
   });
@@ -170,7 +170,7 @@ describe("issue_scan → issue.new dispatch", () => {
     const [notif] = await dbClient`
       SELECT title, body, data FROM notifications WHERE type = 'issue.new'
     `;
-    expect(notif.title).toBe("1 new issue");
+    expect(notif.title).toBe("1 new issue in Test App");
     expect(notif.body).toContain("🆕 Maybe a one-off");
     const data = notif.data as { counts: { new: number; regressed: number } };
     expect(data.counts).toEqual({ new: 1, regressed: 0 });
@@ -234,7 +234,7 @@ describe("issue_scan → issue.new dispatch", () => {
     const [notif] = await dbClient`
       SELECT title, body, data FROM notifications WHERE type = 'issue.new'
     `;
-    expect(notif.title).toBe("1 new issue, 1 regressed");
+    expect(notif.title).toBe("1 new issue, 1 regressed in Test App");
     expect(notif.body).toContain("🆕 Brand new bug");
     expect(notif.body).toContain("🔄 Re-emerged");
   });

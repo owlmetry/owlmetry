@@ -13,6 +13,7 @@ import {
 } from "@owlmetry/shared";
 import type { JobHandler } from "../services/job-runner.js";
 import type { NotificationDispatcher } from "../services/notifications/dispatcher.js";
+import { formatAppLabel } from "../services/notifications/app-label.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 
 interface ErrorEvent {
@@ -189,7 +190,8 @@ function buildIssueNewPayload(
   const titleParts: string[] = [];
   if (newCount > 0) titleParts.push(`${newCount} new ${newCount === 1 ? "issue" : "issues"}`);
   if (regCount > 0) titleParts.push(`${regCount} regressed`);
-  const title = titleParts.join(", ");
+  const appLabel = formatAppLabel([...newIssues, ...regressedIssues].map((i) => i.app_name));
+  const title = `${titleParts.join(", ")} in ${appLabel}`;
 
   const lines: string[] = [];
   for (const issue of newIssues.slice(0, 3)) lines.push(`🆕 ${issue.title}`);

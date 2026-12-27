@@ -18,6 +18,7 @@ let dbClient: postgres.Sql;
 let teamId: string;
 let projectId: string;
 let appId: string;
+let appName: string;
 let ownerUserId: string;
 
 beforeAll(async () => {
@@ -37,8 +38,9 @@ beforeEach(async () => {
   teamId = result.teamId;
   const [proj] = await dbClient`SELECT id FROM projects WHERE team_id = ${teamId}`;
   projectId = proj.id;
-  const [appRow] = await dbClient`SELECT id FROM apps WHERE project_id = ${projectId}`;
+  const [appRow] = await dbClient`SELECT id, name FROM apps WHERE project_id = ${projectId}`;
   appId = appRow.id;
+  appName = appRow.name;
   const [owner] = await dbClient`SELECT id FROM users WHERE email = 'test@owlmetry.com'`;
   ownerUserId = owner.id;
 });
@@ -154,7 +156,7 @@ describe("issue_notify producer", () => {
       SELECT title, data FROM notifications WHERE type = 'issue.digest'
     `;
     expect(notif).toBeDefined();
-    expect(notif.title).toContain("1 issue");
+    expect(notif.title).toBe(`1 issue in ${appName}`);
     const titles = notif.data.issues.map((i) => i.title);
     expect(titles).toEqual(["Open bug"]);
   });
