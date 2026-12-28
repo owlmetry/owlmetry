@@ -26,9 +26,12 @@ export const EVENT_COLUMN_LIMITS = {
 } as const;
 
 /** Extra limits for web client keys only: the key is public, so anyone can send events with it. */
-export const WEB_EVENT_LIMITS = { message: 2000, attributeKeys: 64, attributeKeyLength: 64 } as const;
+export const WEB_EVENT_LIMITS = { message: 2000, sourceModule: 255, attributeKeys: 64, attributeKeyLength: 64 } as const;
 
 const MAX_USER_ID_LENGTH = 255;
+
+/** varchar length of metric_events.metric_slug and funnel_events.step_name. */
+const MAX_DERIVED_NAME_LENGTH = 255;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -134,6 +137,14 @@ export function validateEventPayload(
     if (payload.message.length > WEB_EVENT_LIMITS.message) {
       return `events[${index}]: message exceeds ${WEB_EVENT_LIMITS.message} characters`;
     }
+    // Measured as stored. A non-string is rejected, because String(value) can be far longer than value.length.
+    const sourceModule: unknown = payload.source_module;
+    if (
+      !isAbsent(sourceModule) &&
+      (typeof sourceModule !== "string" || cleanText(sourceModule).length > WEB_EVENT_LIMITS.sourceModule)
+    ) {
+      return `events[${index}]: source_module must be a string of at most ${WEB_EVENT_LIMITS.sourceModule} characters`;
+    }
     const keys = Object.keys(attributes || {});
     if (keys.length > WEB_EVENT_LIMITS.attributeKeys) {
       return `events[${index}]: too many custom_attributes keys (max ${WEB_EVENT_LIMITS.attributeKeys})`;
@@ -211,6 +222,19 @@ export function buildEventRow(
   };
 }
 
+/**
+ * True when Postgres accepts the value for a varchar(max) column. As Postgres does,
+ * this counts code points and allows spaces past the limit.
+ */
+function fitsVarchar(value: string, max: number): boolean {
+  return value.length <= max || [...value].slice(max).every((char) => char === " ");
+}
+
+function isInt4(value: number): boolean {
+  return (value | 0) === value;
+}
+
+/** Skips an event whose slug or duration does not fit its column: it would fail the INSERT of all rows. */
 export function buildMetricRows(
   validEvents: Array<typeof events.$inferInsert>,
   api_key_id: string | null,
@@ -221,6 +245,10 @@ export function buildMetricRows(
     if (!parsed) continue;
 
     const attrs = ev.custom_attributes ?? {};
+    const durationMs = attrs.duration_ms ? parseInt(attrs.duration_ms, 10) || null : null;
+    if (!fitsVarchar(parsed.slug, MAX_DERIVED_NAME_LENGTH)) continue;
+    if (durationMs !== null && !isInt4(durationMs)) continue;
+
     const trackingId = attrs.tracking_id && UUID_REGEX.test(attrs.tracking_id)
       ? attrs.tracking_id
       : null;
@@ -232,7 +260,7 @@ export function buildMetricRows(
       metric_slug: parsed.slug,
       phase: parsed.phase,
       tracking_id: trackingId,
-      duration_ms: attrs.duration_ms ? parseInt(attrs.duration_ms, 10) || null : null,
+      duration_ms: durationMs,
       error: attrs.error || null,
       attributes: attrs,
       environment: ev.environment ?? null,
@@ -251,6 +279,7 @@ export function buildMetricRows(
   return rows;
 }
 
+/** Skips an event whose step name does not fit its column: it would fail the INSERT of all rows. */
 export function buildFunnelRows(
   validEvents: Array<typeof events.$inferInsert>,
   api_key_id: string | null,
@@ -259,7 +288,7 @@ export function buildFunnelRows(
   for (const ev of validEvents) {
     // Accepts both "step:" (new) and legacy "track:" prefixed messages from older clients
     const stepName = parseFunnelStepMessage(ev.message);
-    if (!stepName) continue;
+    if (!stepName || !fitsVarchar(stepName, MAX_DERIVED_NAME_LENGTH)) continue;
 
     rows.push({
       app_id: ev.app_id,

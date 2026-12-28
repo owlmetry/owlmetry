@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
@@ -45,14 +45,16 @@ export interface HttpLayerOptions extends CorsPolicyConfig {
   jwtSecret: string;
 }
 
-/**
- * Fastify's default `req` log fields, with the value of a `user_id` query
- * parameter hidden: ids are often emails, and the request log is kept.
- */
+/** Hides the value of a `user_id` query parameter: ids are often emails, and the request log is kept. */
+function redactUrlForLog(url: string): string {
+  return url.replace(/([?&]user_id=)[^&]*/g, "$1[redacted]");
+}
+
+/** Fastify's default `req` log fields, with the url redacted. */
 export function serializeRequestForLog(req: FastifyRequest) {
   return {
     method: req.method,
-    url: req.url.replace(/([?&]user_id=)[^&]*/g, "$1[redacted]"),
+    url: redactUrlForLog(req.url),
     version: req.headers?.["accept-version"] as string | undefined,
     host: req.host,
     remoteAddress: req.ip,
@@ -60,7 +62,18 @@ export function serializeRequestForLog(req: FastifyRequest) {
   };
 }
 
+/** Answers as Fastify's default 404 handler does. That one writes the raw url to the log. */
+function notFoundHandler(request: FastifyRequest, reply: FastifyReply) {
+  request.log.info(`Route ${request.method}:${redactUrlForLog(request.url)} not found`);
+  return reply.code(404).send({
+    message: `Route ${request.method}:${request.url} not found`,
+    error: "Not Found",
+    statusCode: 404,
+  });
+}
+
 export async function registerHttpPlugins(app: FastifyInstance, opts: HttpLayerOptions): Promise<void> {
+  app.setNotFoundHandler(notFoundHandler);
   await app.register(decompressPlugin);
   await app.register(cookie);
   // onRequest: a preflight ends here, and later error answers keep the CORS headers.

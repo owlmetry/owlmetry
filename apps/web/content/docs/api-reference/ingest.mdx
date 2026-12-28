@@ -130,6 +130,7 @@ The server repairs these values and stores the event:
 The client key of a `web` app is public, so its events have tighter limits. An event is rejected when it has:
 
 - A `message` longer than 2000 characters.
+- A `source_module` that is not a string of at most 255 characters.
 - More than 64 custom attributes.
 - A custom attribute key longer than 64 characters.
 
@@ -180,6 +181,8 @@ Events matching specific message patterns are automatically written to specializ
 
 - **Metric events:** Messages matching `metric:<slug>:<phase>` are parsed and inserted into the `metric_events` table.
 - **Funnel events:** Events from `step()` calls are parsed and inserted into the `funnel_events` table.
+
+An event whose metric slug or step name is longer than 255 characters, or whose `duration_ms` does not fit a 32-bit integer, is stored as an event only.
 
 These dual-writes are fire-and-forget and do not block the ingest response.
 

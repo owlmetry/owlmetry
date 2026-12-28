@@ -21,7 +21,7 @@ import {
   TEST_WEB_CLIENT_KEY,
 } from "./setup.js";
 import { raceAgainst } from "./race-against.js";
-import { serializeRequestForLog } from "../http-layer.js";
+import { registerHttpPlugins, serializeRequestForLog } from "../http-layer.js";
 import { resetRateLimitBuckets } from "../middleware/rate-limit.js";
 import { cleanText, clipColumn, truncateCustomAttributes } from "../utils/event-processing.js";
 
@@ -246,6 +246,48 @@ describe("clipping and cleaning", () => {
   });
 });
 
+describe("metric and funnel rows of a batch", () => {
+  const timestamp = new Date().toISOString();
+  const metric = (slug: string, duration_ms = "120") =>
+    event({ message: `metric:${slug}:complete`, custom_attributes: { duration_ms }, timestamp });
+  const step = (name: string) => event({ message: `step:${name}`, timestamp });
+
+  const slugs = async () => (await sql`SELECT metric_slug FROM metric_events ORDER BY 1`).map((row) => row.metric_slug);
+  const steps = async () => (await sql`SELECT step_name FROM funnel_events ORDER BY 1`).map((row) => row.step_name);
+
+  it.each([
+    ["ingest", ingest],
+    ["import", importEvents],
+  ])("%s: a value that does not fit loses only its own row", async (_, send) => {
+    const batch = [
+      metric("a".repeat(256)),
+      metric("too-slow", "2147483648"),
+      metric("too-fast", "-2147483649"),
+      metric("checkout"),
+      step("s".repeat(256)),
+      step("cart"),
+    ];
+    expect((await send(batch)).json()).toMatchObject({ accepted: batch.length, rejected: 0 });
+    expect(await sql`SELECT 1 FROM events`).toHaveLength(batch.length);
+    expect(await slugs()).toEqual(["checkout"]);
+    expect(await steps()).toEqual(["cart"]);
+  });
+
+  it("keeps every value that fits its column", async () => {
+    const slug = "a".repeat(255);
+    // Postgres counts code points, and drops spaces past the limit.
+    const emojis = EMOJI.repeat(255);
+    const padded = "s".repeat(255);
+    const res = await ingest([metric(slug, "2147483647"), metric("b", "soon"), step(emojis), step(`${padded}  `)]);
+    expect(res.json()).toEqual({ accepted: 4, rejected: 0 });
+    expect(await sql`SELECT metric_slug, duration_ms FROM metric_events ORDER BY 1`).toEqual([
+      { metric_slug: slug, duration_ms: 2147483647 },
+      { metric_slug: "b", duration_ms: null },
+    ]);
+    expect((await steps()).sort()).toEqual([padded, emojis].sort());
+  });
+});
+
 describe("request body of POST /v1/ingest", () => {
   const NO_EVENTS = { error: "events array is required" };
 
@@ -291,8 +333,12 @@ describe("client_event_id in upper case (Swift)", () => {
 });
 
 describe("limits for web client keys only", () => {
+  const SOURCE_MODULE_ERROR = "source_module must be a string of at most 255 characters";
+
   it.each([
     ["a message of 2001 characters", { message: "m".repeat(2001) }, "message exceeds 2000 characters"],
+    ["a source_module of 256 characters", { source_module: "s".repeat(256) }, SOURCE_MODULE_ERROR],
+    ["a source_module in an array", { source_module: ["s".repeat(1000)] }, SOURCE_MODULE_ERROR],
     ["65 attribute keys", { custom_attributes: attributes(65) }, "too many custom_attributes keys (max 64)"],
     ["an attribute key of 65 characters", { custom_attributes: { ["k".repeat(65)]: "v" } }, "custom_attributes key exceeds 64 characters"],
   ])("rejects %s from a web key and accepts it from an apple key", async (_, overrides, message) => {
@@ -307,9 +353,18 @@ describe("limits for web client keys only", () => {
 
   it("accepts a web event at every limit", async () => {
     const custom_attributes = { ...attributes(63), ["k".repeat(64)]: "v" };
-    const res = await ingest([event({ message: "m".repeat(2000), custom_attributes })], web);
+    const source_module = "s".repeat(255);
+    // The limit applies to the stored value, so the U+0000 does not count.
+    const sent = event({ message: "m".repeat(2000), source_module: source_module + NUL, custom_attributes });
+    const res = await ingest([sent], web);
     expect(res.json()).toEqual({ accepted: 1, rejected: 0 });
-    expect((await onlyEvent()).custom_attributes).toEqual(custom_attributes);
+    expect(await onlyEvent()).toMatchObject({ source_module, custom_attributes });
+  });
+
+  it("stores a long source_module from an apple key unchanged", async () => {
+    const source_module = `${"Folder/".repeat(100)}CartView.swift:checkout():42`;
+    expect((await ingest([event({ source_module })], apple)).json()).toEqual({ accepted: 1, rejected: 0 });
+    expect((await onlyEvent()).source_module).toBe(source_module);
   });
 
   it("accepts environment web and rejects ios for a web app", async () => {
@@ -454,8 +509,8 @@ describe("questionnaires", () => {
     questionnaireId = row.id;
   });
 
-  const save = (answers: Record<string, string | null>, is_complete = false) =>
-    post(`${url}/responses`, web.key, { bundle_id: web.bundle_id, user_id: userId, answers, is_complete });
+  const save = (answers: Record<string, string | null>, is_complete = false, user_id = userId) =>
+    post(`${url}/responses`, web.key, { bundle_id: web.bundle_id, user_id, answers, is_complete });
 
   const fetchSurvey = (headers: Record<string, string>, query = "") =>
     app.inject({
@@ -494,9 +549,19 @@ describe("questionnaires", () => {
       expect(res.json().in_progress.answers).toEqual(draft);
     });
 
+    it("can be longer than 255 characters while it is encoded", async () => {
+      const longId = "あ".repeat(255);
+      const answers = { q_required: "long id" };
+      expect((await save(answers, false, longId)).statusCode).toBe(201);
+      const res = await fetchSurvey({ "x-owl-user-id": encodeURIComponent(longId) });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().in_progress.answers).toEqual(answers);
+    });
+
     it.each([
       ["a bad encoding", "%E0%A4%A"],
       ["more than 255 characters", "u".repeat(256)],
+      ["more than 255 characters after decoding", encodeURIComponent("あ".repeat(256))],
     ])("answers 400 for %s", async (_, header) => {
       const res = await fetchSurvey({ "x-owl-user-id": header });
       expect(res.statusCode).toBe(400);
@@ -554,5 +619,30 @@ describe("request log", () => {
       "/v1/questionnaires/a?bundle_id=app.example.com&user_id=[redacted]",
     ]);
     expect(requests[0]).toMatchObject({ method: "GET", host: expect.any(String), remoteAddress: "127.0.0.1" });
+  });
+
+  it("hides the user_id value of a url without a route and answers as Fastify does by default", async () => {
+    const lines: string[] = [];
+    const logged = Fastify({
+      logger: { serializers: { req: serializeRequestForLog }, stream: { write: (line: string) => void lines.push(line) } },
+    });
+    await registerHttpPlugins(logged, { jwtSecret: "test-secret", corsOrigins: [], browserSdkCors: true });
+    const plain = Fastify({ logger: false });
+
+    const url = "/v1/questionnaires/a/?user_id=jane%40example.com&bundle_id=app.example.com";
+    for (const method of ["GET", "POST"] as const) {
+      const res = await logged.inject({ method, url });
+      const expected = await plain.inject({ method, url });
+      expect(res.statusCode).toBe(404);
+      expect(res.body).toBe(expected.body);
+      expect(res.headers["content-type"]).toBe(expected.headers["content-type"]);
+    }
+    await logged.close();
+    await plain.close();
+
+    expect(lines.join("")).not.toContain("jane");
+    expect(lines.map((line) => JSON.parse(line).msg)).toContain(
+      "Route GET:/v1/questionnaires/a/?user_id=[redacted]&bundle_id=app.example.com not found",
+    );
   });
 });
