@@ -86,7 +86,10 @@ export async function appsRoutes(app: FastifyInstance) {
     { preHandler: requirePermission("apps:write") },
     async (request, reply) => {
       const auth = request.auth;
-      const { name, platform, bundle_id, project_id } = request.body;
+      const { name, platform, bundle_id: rawBundleId, project_id } = request.body;
+      // bundle_id cannot change later and ingest compares it exactly, so a pasted
+      // trailing newline would make an app that can never ingest.
+      const bundle_id = typeof rawBundleId === "string" ? rawBundleId.trim() : rawBundleId;
 
       if (!name || !platform || !project_id) {
         return reply

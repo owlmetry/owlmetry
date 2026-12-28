@@ -20,6 +20,7 @@ import { createRateLimit, rateLimit } from "../middleware/rate-limit.js";
 import { attachmentStorage } from "../storage/index.js";
 import { config } from "../config.js";
 import { buildSignedDownloadUrl } from "../utils/attachment-signing.js";
+import { UUID_REGEX } from "../utils/event-processing.js";
 import {
   getAttachmentUsage,
   getProjectWithAttachmentLimits,
@@ -27,6 +28,7 @@ import {
 } from "../utils/attachment-quota.js";
 
 const MAX_UPLOAD_BODY_BYTES = MAX_ATTACHMENT_USER_QUOTA_BYTES + 1024;
+const MAX_CONTENT_TYPE_LENGTH = 128;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
 // A web client key is public, so its reservations have tighter limits.
@@ -82,6 +84,9 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
       if (!client_event_id || typeof client_event_id !== "string") {
         return reply.code(400).send(rejection("invalid_request", "client_event_id is required"));
       }
+      if (!UUID_REGEX.test(client_event_id)) {
+        return reply.code(400).send(rejection("invalid_request", "client_event_id must be a UUID"));
+      }
       if (user_id !== undefined && user_id !== null) {
         if (typeof user_id !== "string" || user_id.length === 0 || user_id.length > 255) {
           return reply.code(400).send(rejection("invalid_request", "user_id must be a non-empty string of at most 255 chars"));
@@ -99,6 +104,9 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
       }
       if (!content_type || typeof content_type !== "string") {
         return reply.code(400).send(rejection("invalid_request", "content_type is required"));
+      }
+      if (content_type.length > MAX_CONTENT_TYPE_LENGTH) {
+        return reply.code(400).send(rejection("invalid_request", `content_type must be at most ${MAX_CONTENT_TYPE_LENGTH} chars`));
       }
       if (isDisallowedAttachmentContentType(content_type)) {
         return reply.code(415).send(rejection("disallowed_content_type", `Content-Type "${content_type}" is not allowed for attachments`));

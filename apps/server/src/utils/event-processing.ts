@@ -10,7 +10,53 @@ import {
 import type { IngestEventPayload } from "@owlmetry/shared";
 import type { FastifyBaseLogger } from "fastify";
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** varchar lengths of the context columns in packages/db/src/schema.ts. A longer value fails the INSERT of the whole batch. */
+export const EVENT_COLUMN_LIMITS = {
+  screen_name: 255,
+  os_version: 50,
+  app_version: 50,
+  sdk_name: 50,
+  sdk_version: 50,
+  device_model: 100,
+  build_number: 50,
+  locale: 20,
+  preferred_language: 35,
+} as const;
+
+/** Extra limits for web client keys only: the key is public, so anyone can send events with it. */
+export const WEB_EVENT_LIMITS = { message: 2000, attributeKeys: 64, attributeKeyLength: 64 } as const;
+
+const MAX_USER_ID_LENGTH = 255;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isAbsent(value: unknown): boolean {
+  return value === undefined || value === null || value === "";
+}
+
+/**
+ * Removes U+0000 and unpaired surrogates. Postgres rejects both in jsonb, and
+ * U+0000 in text, which would fail the INSERT of the whole batch.
+ */
+export function cleanText(value: string): string {
+  // With the u flag, \p{Cs} matches only a surrogate that is not part of a pair.
+  return value.replace(/[\0\p{Cs}]/gu, "");
+}
+
+/** Cleans, then cuts to `max` UTF-16 units without splitting a surrogate pair. */
+function clipText(value: string, max: number): string {
+  const text = cleanText(value);
+  return text.length > max ? text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : text;
+}
+
+/** Text for a nullable column: null when the value is absent or nothing is left after cleaning. */
+export function clipColumn(value: unknown, max: number): string | null {
+  return isAbsent(value) ? null : clipText(String(value), max) || null;
+}
 
 /**
  * Parse the Cloudflare `CF-IPCountry` header into a normalized 2-letter ISO
@@ -43,15 +89,23 @@ export function resolveIngestCountryCode(
 }
 
 /**
- * Validate common event fields (message, level, session_id, timestamp format, future check).
- * If `maxAgeDays` is provided, also rejects timestamps older than that many days.
+ * Validates one event and returns the rejection message, or null. A value that
+ * fails the INSERT is either rejected here or cleaned and clipped in buildEventRow,
+ * because one bad event would otherwise lose its whole batch.
+ *
+ * For client_event_id, user_id and custom_attributes, null and "" count as absent.
+ * `maxAgeDays` also rejects timestamps older than that many days. `webClientKey`
+ * also applies WEB_EVENT_LIMITS.
  */
 export function validateEventPayload(
   payload: IngestEventPayload,
   index: number,
-  options?: { maxAgeDays?: number }
+  options?: { maxAgeDays?: number; webClientKey?: boolean }
 ): string | null {
-  if (!payload.message || typeof payload.message !== "string") {
+  if (!isPlainObject(payload)) {
+    return `events[${index}]: must be an object`;
+  }
+  if (typeof payload.message !== "string" || !cleanText(payload.message)) {
     return `events[${index}]: message is required and must be a string`;
   }
   if (!payload.level || !LOG_LEVELS.includes(payload.level as any)) {
@@ -59,6 +113,34 @@ export function validateEventPayload(
   }
   if (!payload.session_id || typeof payload.session_id !== "string") {
     return `events[${index}]: session_id is required and must be a string`;
+  }
+  if (!UUID_REGEX.test(payload.session_id)) {
+    return `events[${index}]: session_id must be a UUID`;
+  }
+  const clientEventId: unknown = payload.client_event_id;
+  if (!isAbsent(clientEventId) && (typeof clientEventId !== "string" || !UUID_REGEX.test(clientEventId))) {
+    return `events[${index}]: client_event_id must be a UUID`;
+  }
+  // A numeric id is stored as text. Clipping a long id would merge users, so it is rejected.
+  const userId: unknown = typeof payload.user_id === "number" ? String(payload.user_id) : payload.user_id;
+  if (!isAbsent(userId) && (typeof userId !== "string" || userId.length > MAX_USER_ID_LENGTH)) {
+    return `events[${index}]: user_id must be a string of at most ${MAX_USER_ID_LENGTH} characters`;
+  }
+  const attributes: unknown = payload.custom_attributes;
+  if (!isAbsent(attributes) && !isPlainObject(attributes)) {
+    return `events[${index}]: custom_attributes must be an object`;
+  }
+  if (options?.webClientKey) {
+    if (payload.message.length > WEB_EVENT_LIMITS.message) {
+      return `events[${index}]: message exceeds ${WEB_EVENT_LIMITS.message} characters`;
+    }
+    const keys = Object.keys(attributes || {});
+    if (keys.length > WEB_EVENT_LIMITS.attributeKeys) {
+      return `events[${index}]: too many custom_attributes keys (max ${WEB_EVENT_LIMITS.attributeKeys})`;
+    }
+    if (keys.some((key) => key.length > WEB_EVENT_LIMITS.attributeKeyLength)) {
+      return `events[${index}]: custom_attributes key exceeds ${WEB_EVENT_LIMITS.attributeKeyLength} characters`;
+    }
   }
   if (payload.timestamp) {
     const parsed = new Date(payload.timestamp);
@@ -84,43 +166,47 @@ export function truncateCustomAttributes(
   if (!customAttributes) return null;
   const truncated: Record<string, string> = {};
   for (const [k, v] of Object.entries(customAttributes)) {
-    const cap = RESERVED_ATTRIBUTE_VALUE_LENGTH_OVERRIDES[k] ?? MAX_CUSTOM_ATTRIBUTE_VALUE_LENGTH;
-    truncated[k] =
-      typeof v === "string" && v.length > cap
-        ? v.slice(0, cap)
-        : String(v);
+    const key = cleanText(k);
+    // hasOwn: a key such as "constructor" must not find an inherited member.
+    const cap = Object.hasOwn(RESERVED_ATTRIBUTE_VALUE_LENGTH_OVERRIDES, key)
+      ? RESERVED_ATTRIBUTE_VALUE_LENGTH_OVERRIDES[key]
+      : MAX_CUSTOM_ATTRIBUTE_VALUE_LENGTH;
+    truncated[key] = clipText(String(v), cap);
   }
   return truncated;
 }
 
+/** Expects an event that passed validateEventPayload. */
 export function buildEventRow(
   e: IngestEventPayload,
   app_id: string,
   api_key_id: string | null,
   country_code: string | null = null,
 ): typeof events.$inferInsert {
+  const isDev: unknown = e.is_dev;
   return {
     app_id,
-    client_event_id: e.client_event_id || null,
+    // Lower case as Postgres returns it, so callers can compare it with stored ids (Swift sends upper case).
+    client_event_id: e.client_event_id ? e.client_event_id.toLowerCase() : null,
     session_id: e.session_id,
-    user_id: e.user_id || null,
+    user_id: clipColumn(e.user_id, Infinity),
     api_key_id,
     level: e.level,
-    source_module: e.source_module || null,
-    message: e.message,
-    screen_name: e.screen_name || null,
+    source_module: clipColumn(e.source_module, Infinity),
+    message: cleanText(e.message),
+    screen_name: clipColumn(e.screen_name, EVENT_COLUMN_LIMITS.screen_name),
     custom_attributes: truncateCustomAttributes(e.custom_attributes),
     environment: e.environment || null,
-    os_version: e.os_version || null,
-    app_version: e.app_version || null,
-    sdk_name: e.sdk_name || null,
-    sdk_version: e.sdk_version || null,
-    device_model: e.device_model || null,
-    build_number: e.build_number || null,
-    locale: e.locale || null,
-    preferred_language: e.preferred_language || null,
+    os_version: clipColumn(e.os_version, EVENT_COLUMN_LIMITS.os_version),
+    app_version: clipColumn(e.app_version, EVENT_COLUMN_LIMITS.app_version),
+    sdk_name: clipColumn(e.sdk_name, EVENT_COLUMN_LIMITS.sdk_name),
+    sdk_version: clipColumn(e.sdk_version, EVENT_COLUMN_LIMITS.sdk_version),
+    device_model: clipColumn(e.device_model, EVENT_COLUMN_LIMITS.device_model),
+    build_number: clipColumn(e.build_number, EVENT_COLUMN_LIMITS.build_number),
+    locale: clipColumn(e.locale, EVENT_COLUMN_LIMITS.locale),
+    preferred_language: clipColumn(e.preferred_language, EVENT_COLUMN_LIMITS.preferred_language),
     country_code,
-    is_dev: e.is_dev ?? false,
+    is_dev: isDev === true || isDev === "true",
     timestamp: e.timestamp ? new Date(e.timestamp) : new Date(),
   };
 }

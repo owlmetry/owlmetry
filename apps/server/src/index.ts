@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import { createDatabaseConnection } from "@owlmetry/db";
 import { config } from "./config.js";
-import { registerHttpPlugins, registerRoutes } from "./http-layer.js";
+import { registerHttpPlugins, registerRoutes, serializeRequestForLog } from "./http-layer.js";
 import { configureRateLimit } from "./middleware/rate-limit.js";
 import { createEmailService } from "./services/email.js";
 import { JobRunner } from "./services/job-runner.js";
@@ -13,7 +13,7 @@ import { createMobilePushAdapter } from "./services/notifications/adapters/mobil
 import { ApnsClient } from "./utils/apns/client.js";
 import type { ChannelAdapter } from "./services/notifications/types.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: { serializers: { req: serializeRequestForLog } } });
 
 // Rate limits
 configureRateLimit({ clientIp: config.clientIp, webKeyMultiplier: config.rateLimitWebKeyMultiplier });

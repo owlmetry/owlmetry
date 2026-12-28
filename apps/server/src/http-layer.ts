@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
@@ -43,6 +43,21 @@ import { mcpRoute } from "./mcp/index.js";
 /** The HTTP surface that index.ts and the test app share, so the tests run the real plugins and routes. */
 export interface HttpLayerOptions extends CorsPolicyConfig {
   jwtSecret: string;
+}
+
+/**
+ * Fastify's default `req` log fields, with the value of a `user_id` query
+ * parameter hidden: ids are often emails, and the request log is kept.
+ */
+export function serializeRequestForLog(req: FastifyRequest) {
+  return {
+    method: req.method,
+    url: req.url.replace(/([?&]user_id=)[^&]*/g, "$1[redacted]"),
+    version: req.headers?.["accept-version"] as string | undefined,
+    host: req.host,
+    remoteAddress: req.ip,
+    remotePort: req.socket?.remotePort,
+  };
 }
 
 export async function registerHttpPlugins(app: FastifyInstance, opts: HttpLayerOptions): Promise<void> {
