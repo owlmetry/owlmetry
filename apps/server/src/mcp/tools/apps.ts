@@ -28,12 +28,12 @@ export function registerAppsTools(server: McpServer, app: FastifyInstance, agent
 
   server.registerTool("create-app", {
     description:
-      "Create a new app under a project. Returns a client_secret for SDK use. Platforms: apple, android, web, backend. bundle_id is required for non-backend platforms and is immutable after creation. Requires apps:write permission.",
+      "Create a new app under a project. Returns a client_secret for SDK use. Platforms: apple, android, web, backend. bundle_id is required for non-backend platforms and is immutable after creation. For web, use the primary hostname of the site (e.g. app.example.com) — a fixed identifier that must exactly match the bundleId in the browser SDK config. Requires apps:write permission.",
     inputSchema: {
       name: z.string().describe("App name"),
       platform: z.enum(APP_PLATFORMS).describe("Target platform"),
       project_id: z.string().uuid().describe("Parent project ID"),
-      bundle_id: z.string().optional().describe("Bundle identifier (required for non-backend platforms, immutable)"),
+      bundle_id: z.string().optional().describe("Bundle identifier (required for non-backend platforms, immutable). For web, the primary hostname of the site"),
     },
   }, async ({ name, platform, project_id, bundle_id }) => {
     return callApi(app, agentKey, {

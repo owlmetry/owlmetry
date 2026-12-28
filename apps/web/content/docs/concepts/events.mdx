@@ -7,13 +7,14 @@ Events are the core data unit in Owlmetry. Every interaction your app records --
 
 ```text title="Add event logging with your coding agent"
 Instrument this project with Owlmetry event logging.
-Load the `/owlmetry-swift`, `/owlmetry-android`, or `/owlmetry-node` skill first
+Load the `/owlmetry-swift`, `/owlmetry-android`, `/owlmetry-browser`, or
+`/owlmetry-node` skill first
 (install the owlmetry-skills Claude Code plugin if missing).
 
 - Add Owl.info/warn/error calls at key points: caught exceptions,
   user actions, state transitions, and failure paths.
 - Add .owlScreen() to every distinct screen for automatic screen
-  view tracking.
+  view tracking (the browser SDK tracks screens by itself).
 - Don't log inside loops or high-frequency callbacks — each call
   sends a network event.
 ```
@@ -35,7 +36,7 @@ Each event contains the following fields:
 | `environment` | string | No | Runtime environment (`ios`, `ipados`, `macos`, `watchos`, `android`, `web`, `backend`) |
 | `os_version` | string | No | Operating system version |
 | `app_version` | string | No | App version string |
-| `sdk_name` | string | No | Identifier of the Owlmetry SDK that produced the event (e.g. `owlmetry-swift`, `owlmetry-node`). Auto-set by official SDKs. |
+| `sdk_name` | string | No | Identifier of the Owlmetry SDK that produced the event (e.g. `owlmetry-swift`, `owlmetry-browser`). Auto-set by official SDKs. |
 | `sdk_version` | string | No | Version of the Owlmetry SDK that produced the event. Auto-set by official SDKs. |
 | `build_number` | string | No | App build number |
 | `device_model` | string | No | Device hardware model |
@@ -61,7 +62,9 @@ The dashboard and CLI support filtering events by level to help you focus on wha
 
 ## Sessions
 
-A `session_id` is a UUID generated fresh every time an SDK calls `configure()`. This typically happens once per app launch, so a session corresponds to a single run of your app from open to close.
+In the mobile and Node SDKs, a `session_id` is a UUID generated fresh every time the SDK calls `configure()`. This typically happens once per app launch, so a session corresponds to a single run of your app from open to close.
+
+In the [Web SDK](/docs/sdks/browser/identity#sessions), a session is one visit. It continues over page loads, is shared by all tabs of the site, and ends after 30 minutes without activity.
 
 All events emitted during that session share the same `session_id`, which allows you to:
 
@@ -107,17 +110,17 @@ The SDKs also auto-capture certain fields as custom attributes. Underscore-prefi
 
 The SDKs automatically populate device and app metadata on every event without any additional configuration:
 
-- **`device_model`** -- hardware model (e.g., "iPhone15,2")
+- **`device_model`** -- hardware model (e.g., "iPhone15,2"), or the browser on the web (e.g., "Chrome 131 (Desktop)")
 - **`os_version`** -- operating system version (e.g., "17.4.1")
 - **`app_version`** -- the app's version string from its bundle or package
 - **`build_number`** -- the app's build number
 - **`locale`** -- the device locale (e.g., "en_US")
 - **`environment`** -- the runtime platform (ios, ipados, macos, watchos, android, web, backend)
-- **`sdk_name`** -- identifier of the Owlmetry SDK producing the event (e.g. `owlmetry-swift`, `owlmetry-node`)
+- **`sdk_name`** -- identifier of the Owlmetry SDK producing the event (e.g. `owlmetry-swift`, `owlmetry-browser`)
 - **`sdk_version`** -- version of the Owlmetry SDK producing the event
 - **`is_dev`** -- whether this is a development build (see [Data Mode](/docs/concepts/data-mode))
 
-For SDK-specific details, see the [Swift SDK events guide](/docs/sdks/swift/events) or the [Node SDK events guide](/docs/sdks/node/events).
+For SDK-specific details, see the events guide of the [Swift SDK](/docs/sdks/swift/events), [Android SDK](/docs/sdks/android/events), [Web SDK](/docs/sdks/browser/events), or [Node SDK](/docs/sdks/node/events).
 
 ### Country (server-derived)
 

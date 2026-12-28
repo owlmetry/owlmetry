@@ -21,11 +21,16 @@ Result:    { plan: "premium", org: "acme", role: "admin" }
 
 ### From the SDK
 
-Both the Swift and Node SDKs provide `setUserProperties()`:
+All SDKs provide `setUserProperties()`:
 
 ```swift
 // Swift
 Owl.setUserProperties(["plan": "premium", "org": "acme"])
+```
+
+```typescript
+// Web
+Owl.setUserProperties({ plan: "premium", org: "acme" });
 ```
 
 ```typescript
@@ -77,7 +82,7 @@ Use **user properties** for data that describes the user and changes infrequentl
 
 ## Identity Claim Merge
 
-When an anonymous user is claimed (Swift `Owl.setUser()`, or direct `POST /v1/identity/claim`), properties from the anonymous user are merged into the real user. The real user's existing values take precedence on key conflicts.
+When an anonymous user is claimed (`Owl.setUser()` in the Swift, Android, and Web SDKs, or direct `POST /v1/identity/claim`), properties from the anonymous user are merged into the real user. The real user's existing values take precedence on key conflicts.
 
 Properties that arrive for an anonymous ID after its claim are written to the real user.
 
@@ -96,6 +101,8 @@ The client key of a `web` app is the exception. It is public, so the server reje
 | `asa_campaign_name`, `asa_ad_group_name`, `asa_ad_name`, `asa_keyword` | [Apple Search Ads integration](/docs/concepts/integrations#apple-search-ads) (primary) or [RevenueCat integration](/docs/concepts/integrations) (secondary) | Human-readable names for the same campaign / ad group / ad the `asa_*_id` fields identify, plus the literal search keyword. Apple's AdServices Attribution API returns only numeric IDs; both sources resolve those IDs → names via Apple's ASA Campaign Management API (ASA integration does it directly; RC does it server-side and surfaces resolved names as subscriber attributes). Both cover every attributed user, subscriber or not. |
 
 Attribution properties are captured once per anonymous user by the Swift SDK and carried through the claim merge into the real user. To opt out, set `attributionEnabled: false` on `Owl.configure()`. See [Attribution](/docs/concepts/attribution) for the full pipeline.
+
+The Web SDK stores the campaign of the first visit in keys that are not reserved, such as `utm_source` and `web_referrer_host`. See [First-touch attribution](/docs/sdks/browser/user-properties#first-touch-attribution).
 
 Backfill paths (RC sync/webhook and ASA integration sync) are additive: they never overwrite an `asa_*_id` or `attribution_source` set by the Swift SDK's live flow — they only fill empty slots. For users who predate the Apple AdServices capture, these backfill paths are the only source of attribution.
 

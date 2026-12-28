@@ -1,0 +1,112 @@
+---
+title: Identity
+description: Anonymous visitors, your own user IDs, logout, sessions, and several tabs in the Web SDK.
+---
+
+Every browser starts as an anonymous visitor. After a login, link the visitor to your user. The server then moves the earlier anonymous events to that user.
+
+## Anonymous Identity
+
+At the first visit, the SDK creates an anonymous ID:
+
+```
+owl_anon_a1b2c3d4-e5f6-4890-abcd-ef1234567890
+```
+
+It is stored in `localStorage`, so it belongs to one browser and one origin. `app.example.com` and `www.example.com` have different anonymous IDs until the visitor logs in. The visitor also gets a new ID after clearing the browser data, in a private window, and in Safari after seven days without a visit.
+
+## Setting a User
+
+Call `Owl.setUser()` when you know who the visitor is:
+
+```typescript
+const user = await login(email, password);
+Owl.setUser(user.id);
+```
+
+This does two things:
+
+1. Later events carry your user ID.
+2. The server links the anonymous ID to the user, and moves its events, feedback, and questionnaire answers to the user. The SDK sends the queued events first, so none is missed.
+
+**Call it on every page load where a user is logged in.** The user is stored, and a call with the same user does nothing. You can also call it before `configure()`.
+
+- A user ID has 1 to 255 characters and does not start with `owl_anon_`. The SDK ignores other values.
+- A call with a different user first does what `clearUser()` does. Two users never share one anonymous ID.
+- When the server cannot be reached, the SDK tries again, also at the next page load.
+- `Owl.currentUserId` returns your user ID, or the anonymous ID without a user. It is `null` before `configure()` and while consent is denied.
+
+Use IDs that nobody can guess, such as the primary key of your user table if it is random. The client key of your site is [public](/docs/sdks/browser/privacy-compliance#what-a-public-client-key-can-do).
+
+The server links up to 500 anonymous IDs to one user from web apps. After that, events from before a login stay with the anonymous visitor. Usually, only shared accounts and automated tests reach this limit.
+
+## Clearing a User
+
+Call `Owl.clearUser()` at logout:
+
+```typescript
+async function logout() {
+  await endSession();
+  Owl.clearUser();
+}
+```
+
+It always starts a **new anonymous visitor and a new session**. This differs from the mobile SDKs, which go back to the earlier anonymous ID. The server maps a linked ID to its user for good, and browsers send events after a logout too. With the old ID, those events would belong to the user who left.
+
+Without a user, the call does nothing. Call it only at a real logout, and not while your page still checks whether somebody is logged in.
+
+### Logout without Consent
+
+`Owl.clearUser()` also works while [consent](/docs/sdks/browser/privacy-compliance) is pending or denied:
+
+- It removes the user that an earlier visit stored in this browser. The session, the note about the first visit, the hashes of the sent properties, and the list of shown questionnaires go too.
+- While consent is pending, it drops the events that wait for the decision, because the person who caused them never accepted. `Owl.setUser()` with another user on the same page drops them too.
+- Without a user on the page and in the storage, it changes nothing.
+
+## Sessions
+
+A session is one visit. It holds all events that belong together, and it is shared by all tabs of the site.
+
+- It ends after 30 minutes without an event from a visible page. Change the time with `sessionTimeoutMs`.
+- It ends after 24 hours in any case.
+- It ends at `Owl.clearUser()`, and when another user is set.
+- A page load or a new tab continues the session.
+- A hidden tab does not keep a session alive.
+
+`Owl.sessionId` returns the current ID, or `null` before `configure()` and while consent is denied. See [Linking browser and backend events](/docs/sdks/browser/events#linking-browser-and-backend-events) for how to share it with your server.
+
+With `persistence: "memory"`, or when the browser blocks storage, each page load has its own session and its own anonymous ID.
+
+These counters belong to the browser and drive the [questionnaire triggers](/docs/sdks/browser/questionnaires#triggers):
+
+| Value | Meaning |
+|-------|---------|
+| `Owl.launchCount` | Sessions in this browser |
+| `Owl.foregroundCount` | Returns to a page that was hidden |
+| `Owl.firstLaunchAt` | Time of the first session, or `null` |
+
+## Several Tabs
+
+All tabs of one origin share the user, the session, and the [consent](/docs/sdks/browser/privacy-compliance) decision. A login or a logout in one tab applies to the others at once. When the visitor accepts in one tab, the other tabs take over its user. A tab that waited for the decision with another user drops its own events and user properties. When two tabs begin a session in the same moment, a short second session can appear in the dashboard.
+
+## Identity Flow
+
+```
+First visit
+  -> Owl.configure()
+  -> Events carry owl_anon_XXXX
+
+Login
+  -> Owl.setUser("user_8f2k1")
+  -> Queued events are sent
+  -> The server moves all events of owl_anon_XXXX to user_8f2k1
+  -> Later events carry user_8f2k1
+
+Logout
+  -> Owl.clearUser()
+  -> Events carry owl_anon_YYYY, in a new session
+```
+
+## One User on the Web and on Mobile
+
+Use the same user ID in all your apps. A project has one user per ID, so the events of your site, your mobile apps, and your [backend](/docs/sdks/node/identity) appear together. An anonymous visitor cannot be connected across apps before the login.

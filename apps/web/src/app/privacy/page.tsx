@@ -20,13 +20,13 @@ export default function PrivacyPolicyPage() {
           <article className="prose prose-invert prose-lg max-w-none prose-headings:text-white prose-headings:font-semibold prose-headings:tracking-tight prose-h1:text-4xl prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4 prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3 prose-p:text-white/70 prose-p:leading-relaxed prose-li:text-white/70 prose-strong:text-white/90 prose-a:text-amber-400 prose-a:no-underline hover:prose-a:underline prose-ul:my-4 prose-li:my-1">
             <h1>Privacy Policy</h1>
             <p className="text-white/40 !mt-2 !mb-12 text-base">
-              Effective date: March 24, 2026
+              Effective date: December 28, 2026
             </p>
 
             <h2>Who We Are</h2>
             <p>
               Adapted Hub LLC operates Owlmetry, an analytics platform for
-              mobile and backend applications. Owlmetry is available as a hosted
+              mobile, web, and backend applications. Owlmetry is available as a hosted
               service at{" "}
               <a href="https://owlmetry.com">owlmetry.com</a> and as
               self-hosted open-source software.
@@ -65,10 +65,11 @@ export default function PrivacyPolicyPage() {
                 locale
               </li>
               <li>
-                <strong>Approximate location:</strong> country (2-letter ISO
-                code) derived from the visitor&apos;s IP address at the
-                Cloudflare edge at request time. IP addresses themselves are
-                never stored. No city, region, or precise location is collected.
+                <strong>Approximate location:</strong>{" "}
+                country (2-letter ISO code) derived from the visitor&apos;s IP
+                address at the Cloudflare edge at request time. IP addresses
+                themselves are never stored. No city, region, or precise
+                location is collected.
               </li>
               <li>
                 <strong>App information:</strong> app version, build number,
@@ -76,7 +77,8 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 <strong>Session data:</strong> session identifier (UUID,
-                generated fresh on each app launch)
+                generated fresh on each app launch, or for each visit on the
+                web)
               </li>
               <li>
                 <strong>User identifiers:</strong> anonymous ID
@@ -93,7 +95,39 @@ export default function PrivacyPolicyPage() {
               <li>
                 <strong>Network connection type</strong> (wifi, cellular,
                 ethernet, or offline — attached to every event by the mobile
-                SDKs)
+                SDKs, and by the Web SDK when the browser reports it)
+              </li>
+            </ul>
+            <p>
+              When a website uses our Web SDK, the following data may also be
+              collected about its visitors:
+            </p>
+            <ul>
+              <li>
+                <strong>Storage identifiers:</strong>{" "}
+                the anonymous ID, the session identifier, and the user ID are
+                kept in the browser&apos;s local storage. The Web SDK sets no
+                cookies.
+              </li>
+              <li>
+                <strong>Pages:</strong> the path of each page viewed, without
+                the query string. IDs, email addresses, and tokens in paths are
+                replaced where the SDK recognizes them.
+              </li>
+              <li>
+                <strong>Origin of the first visit:</strong> the host of the
+                referring website, the landing path, UTM campaign parameters,
+                and the type of an ad click ID (not the ID itself)
+              </li>
+              <li>
+                <strong>Browser and operating system:</strong> browser name and
+                major version, form factor, operating system, and language
+              </li>
+              <li>
+                <strong>Technical errors:</strong> type, message, and stack
+                trace of errors on the page, and the method, address (without
+                the query string), status, and duration of failed or slow
+                requests
               </li>
             </ul>
 

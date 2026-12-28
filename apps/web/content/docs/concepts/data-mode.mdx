@@ -12,6 +12,8 @@ The `is_dev` field is set by the SDK at event creation time:
 | SDK | How `is_dev` is determined |
 |---|---|
 | Swift | `true` when the app is compiled with the `DEBUG` flag (`#if DEBUG`), which is the default for Xcode debug builds |
+| Android | `true` when the app is built as debuggable, which is the default for debug builds |
+| Web | `true` on a local development server (`localhost` or a loopback address, with plain HTTP or an explicit port). Set [`isDev`](/docs/sdks/browser/configuration#isdev-and-data-mode) yourself for previews and staging |
 | Node | `true` when `isDev` is set in the SDK config, which defaults to `process.env.NODE_ENV !== "production"` |
 
 You can also override `is_dev` explicitly in the SDK configuration if the automatic detection does not match your needs.

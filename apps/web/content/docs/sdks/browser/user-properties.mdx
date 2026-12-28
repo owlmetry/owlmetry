@@ -1,0 +1,73 @@
+---
+title: User Properties
+description: Attach your own values to the current user, and see which campaign brought a visitor to your site.
+---
+
+User properties are key-value pairs on a user, such as a plan or a company. For the concept, see [User Properties](/docs/concepts/user-properties).
+
+## Setting Properties
+
+```typescript
+Owl.setUserProperties({ plan: "pro", company: "Night Owls Ltd" });
+```
+
+The call returns at once, and the SDK sends the values in the background. You can call it on every page load: values that the server already has are not sent again.
+
+## When to Call
+
+Call it after `Owl.setUser()`, and when a value changes:
+
+```typescript
+Owl.setUser(user.id);
+Owl.setUserProperties({ plan: user.plan, role: user.role });
+```
+
+Without a user, the properties belong to the anonymous visitor. After `Owl.setUser()`, the server merges them into the user. When both have a key, the value of the user stays.
+
+While [consent](/docs/sdks/browser/privacy-compliance) is denied, the call is ignored. While it is pending, the values wait for the decision. They are dropped when the user logs out before that, or when you set another user.
+
+## Removing a Property
+
+Set an empty value:
+
+```typescript
+Owl.setUserProperties({ trialEndsAt: "" });
+```
+
+## Merge Behavior
+
+Only the keys that you send change:
+
+```typescript
+Owl.setUserProperties({ plan: "free", company: "Night Owls Ltd" });
+Owl.setUserProperties({ plan: "pro" });
+// On the server: { plan: "pro", company: "Night Owls Ltd" }
+```
+
+## Limits
+
+- A user has at most 50 properties.
+- A key has at most 50 characters. The SDK drops longer keys.
+- A value is a text with at most 200 characters. The SDK cuts longer values.
+- A key must not start with `_`, `rc_`, or `asa_`, and must not be `attribution_source`. The server refuses a request with such a key from a web app, and none of its values are stored.
+
+Subscription data in `rc_*` comes from the [RevenueCat integration](/docs/concepts/integrations), so you do not set it from your site.
+
+A client key cannot read properties. The SDK has no call for that.
+
+## First-Touch Attribution
+
+At the first visit of an anonymous user, the SDK stores where the visitor came from:
+
+| Property | Content |
+|----------|---------|
+| `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content` | The parameters of the landing URL |
+| `web_click_id_type` | Name of the click ID in the landing URL, for example `gclid`. The ID itself is not stored, because it identifies a person at the ad network |
+| `web_referrer_host` | Host of the page with the link, for example `news.ycombinator.com` |
+| `web_landing_path` | Path of the first page, [masked](/docs/sdks/browser/privacy-compliance#masked-paths) |
+
+A direct visit stores nothing. Only the first visit counts: a later one changes nothing, even when the first one was direct. After a login, the values move to your user, unless the user has them already.
+
+Turn this off with `attributionEnabled: false`. The properties count toward the limit of 50.
+
+This is separate from the Apple Search Ads [attribution](/docs/concepts/attribution) of the Swift SDK. The Web SDK never writes `attribution_source`.

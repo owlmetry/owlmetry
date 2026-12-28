@@ -247,12 +247,15 @@ Set up RevenueCat integration for my Owlmetry project.
    RevenueCat.
 3. After I confirm the webhook is configured, run a bulk sync to backfill
    existing subscribers.
-4. Use `/owlmetry-swift` or `/owlmetry-node` to add Owl.setUserProperties()
-   calls after in-app purchase events so the dashboard updates immediately
-   (without waiting for the webhook).
+4. Use `/owlmetry-swift`, `/owlmetry-android`, or `/owlmetry-node` to add
+   Owl.setUserProperties() calls after in-app purchase events so the dashboard
+   updates immediately (without waiting for the webhook). Skip this step in a
+   website: the client key of a web app cannot write `rc_*` properties.
 ```
 
-This prompt guides the agent through all four steps: CLI integration setup, webhook configuration, backfill sync, and client-side property updates for instant feedback.
+This prompt guides the agent through all four steps: CLI integration setup, webhook configuration, backfill sync, and property updates from your mobile app or backend for instant feedback.
+
+A website relies on the webhook, or its backend sets the properties with `/owlmetry-node` and the client key of a `backend` app. The server rejects a request from a web app that contains a [reserved property](/docs/concepts/user-properties#reserved-namespaces).
 
 ## Adding New Providers
 

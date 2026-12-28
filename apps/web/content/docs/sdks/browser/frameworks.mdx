@@ -1,0 +1,200 @@
+---
+title: Frameworks
+description: Set up the Web SDK in React, Next.js, Vue, and plain scripts, and use it with server-side rendering.
+---
+
+The SDK has no framework package. Three rules are the same everywhere:
+
+- Call `Owl.configure()` once, in the module that starts your app, and not inside a component that can render many times.
+- Call `Owl.setUser()` when you know the user, and `Owl.clearUser()` at logout. See [Identity](/docs/sdks/browser/identity).
+- Report errors that the framework catches. They do not get to the automatic error capture.
+
+[Screen tracking](/docs/sdks/browser/screen-tracking) works with the routers of all these frameworks without more code.
+
+The client key is public, so a public environment variable is the right place for it. The examples use one.
+
+## Server-Side Rendering
+
+The import is safe on a server. There, `configure()` returns `false`, and all calls do nothing. You need no check for `window`.
+
+Server code cannot send events with this SDK. Use the [Node.js SDK](/docs/sdks/node) with an app of the platform **Backend**, and [link both sides](/docs/sdks/browser/events#linking-browser-and-backend-events) with the session ID.
+
+## React
+
+Configure the SDK in the entry file, before the first render:
+
+```tsx title="src/main.tsx"
+import { Owl } from "@owlmetry/browser";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: import.meta.env.VITE_OWLMETRY_CLIENT_KEY,
+  bundleId: "app.example.com",
+  appVersion: import.meta.env.VITE_APP_VERSION,
+});
+
+createRoot(document.getElementById("root")!).render(<App />);
+```
+
+Set the user where your app learns who is logged in:
+
+```tsx
+useEffect(() => {
+  if (user) Owl.setUser(user.id);
+}, [user]);
+```
+
+Do not call `Owl.clearUser()` in that effect. `user` is also empty while your app still loads it, and that would end the session at each page load. Call it in your logout function.
+
+### Error Boundaries
+
+React gives the errors of components to the nearest error boundary, and the browser does not see them. Report them there:
+
+```tsx
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    Owl.error(error, "A component failed");
+  }
+
+  render() {
+    return this.state.hasError ? <p>Something went wrong.</p> : this.props.children;
+  }
+}
+```
+
+## Next.js
+
+### App Router and Pages Router
+
+From Next.js 15.3, put the setup into `instrumentation-client.ts`, next to the `app` or `pages` folder. Next.js runs it in the browser before the page becomes interactive:
+
+```typescript title="instrumentation-client.ts"
+import { Owl } from "@owlmetry/browser";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: process.env.NEXT_PUBLIC_OWLMETRY_CLIENT_KEY!,
+  bundleId: "app.example.com",
+  appVersion: process.env.NEXT_PUBLIC_APP_VERSION,
+});
+```
+
+### Earlier Versions
+
+In the App Router, use a client component and render it in the root layout:
+
+```tsx title="app/owlmetry.tsx"
+"use client";
+
+import { Owl } from "@owlmetry/browser";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: process.env.NEXT_PUBLIC_OWLMETRY_CLIENT_KEY!,
+  bundleId: "app.example.com",
+});
+
+export function Owlmetry() {
+  return null;
+}
+```
+
+```tsx title="app/layout.tsx"
+import type { ReactNode } from "react";
+import { Owlmetry } from "./owlmetry";
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <Owlmetry />
+        {children}
+      </body>
+    </html>
+  );
+}
+```
+
+In the Pages Router, call `Owl.configure()` at the top of `pages/_app.tsx`, outside the component.
+
+### Error Files
+
+Report the errors that `error.tsx` and `global-error.tsx` receive:
+
+```tsx title="app/error.tsx"
+"use client";
+
+import { Owl } from "@owlmetry/browser";
+import { useEffect } from "react";
+
+export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    Owl.error(error, "A page failed", { digest: error.digest });
+  }, [error]);
+
+  return <button onClick={reset}>Try again</button>;
+}
+```
+
+In production, Next.js hides the message of an error from a Server Component. Its `digest` is the connection to the log of your server.
+
+## Vue
+
+Configure the SDK in the entry file. Vue catches the errors of components, so report them in its error handler:
+
+```typescript title="src/main.ts"
+import { Owl } from "@owlmetry/browser";
+import { createApp } from "vue";
+import App from "./App.vue";
+import { router } from "./router";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: import.meta.env.VITE_OWLMETRY_CLIENT_KEY,
+  bundleId: "app.example.com",
+  appVersion: import.meta.env.VITE_APP_VERSION,
+});
+
+const app = createApp(App);
+app.config.errorHandler = (error, _instance, info) => {
+  console.error(error);
+  Owl.error(error, "A component failed", { info });
+};
+app.use(router).mount("#app");
+```
+
+With a router in hash mode (`createWebHashHistory()`), also set [`trackHash`](/docs/sdks/browser/screen-tracking#hash-routers).
+
+In Nuxt, put `Owl.configure()` and the error handler into a client plugin, for example `plugins/owlmetry.client.ts`.
+
+## Plain Scripts
+
+Use the [script tag](/docs/sdks/browser/installation#script-tag) with its stub. Your scripts can call the SDK at once:
+
+```html
+<script>
+  Owlmetry.Owl.info("Opened the price list");
+
+  document.querySelector("#buy").addEventListener("click", function () {
+    Owlmetry.Owl.step("started-checkout");
+  });
+</script>
+```
+
+On a site with several pages, put the setup into the template that all pages share. The user, the session, and the anonymous ID continue from page to page.
+
+## Browser Tests
+
+The SDK stays off in automated browsers, so Playwright, Cypress, and similar tools send nothing. To test your instrumentation, set `ignoreBots: false` and `isDev: true` for the test build.
+
+## Browser Extensions and Workers
+
+The SDK needs a page with a `document`. In web workers and service workers, all calls do nothing.

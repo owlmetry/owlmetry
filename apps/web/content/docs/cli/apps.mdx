@@ -50,7 +50,7 @@ owlmetry apps create --project-id <id> --name <name> --platform <platform> [--bu
 | `--project-id <id>` | Yes | Parent project UUID |
 | `--name <name>` | Yes | Display name for the app |
 | `--platform <platform>` | Yes | One of: `apple`, `android`, `web`, `backend` |
-| `--bundle-id <bundleId>` | Conditional | Required for `apple`, `android`, and `web` platforms. Not used for `backend`. |
+| `--bundle-id <bundleId>` | Conditional | Required for `apple`, `android`, and `web` platforms. For `web`, the primary hostname of the site. Not used for `backend`. |
 
 ### Platforms
 
@@ -58,7 +58,7 @@ owlmetry apps create --project-id <id> --name <name> --platform <platform> [--bu
 |----------|-------------|-----------|
 | `apple` | iOS, iPadOS, macOS apps | Required (e.g., `com.example.myapp`) |
 | `android` | Android apps | Required (e.g., `com.example.myapp`) |
-| `web` | Web applications | Required (e.g., `com.example.webapp`) |
+| `web` | Web applications | Required, by convention the primary hostname (e.g., `app.example.com`) |
 | `backend` | Server-side services | Not applicable |
 
 ```bash
@@ -68,6 +68,13 @@ owlmetry apps create \
   --name "My iOS App" \
   --platform apple \
   --bundle-id com.example.myapp
+
+# Website
+owlmetry apps create \
+  --project-id 550e8400-... \
+  --name "My Web App" \
+  --platform web \
+  --bundle-id app.example.com
 
 # Backend service
 owlmetry apps create \

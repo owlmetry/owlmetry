@@ -45,6 +45,8 @@ Reservations without a `user_id` (common on backends that don't track end-users)
 
 Web apps must send a `user_id`. They are also limited to 10 MiB per file and 100 MiB of pending uploads per app, because their client key is public. See [Limits for web apps](/docs/api-reference/attachments#limits-for-web-apps).
 
+The Web SDK holds files in memory and uploads them one after the other. At most 20 files and 40 MiB wait at one time. It skips a file above that limit and still sends the event. It also skips files without the [consent](/docs/sdks/browser/privacy-compliance) of the visitor.
+
 ## SDK usage
 
 **Swift:**
@@ -63,6 +65,18 @@ do {
                           contentType: "application/json"),
         ]
     )
+}
+```
+
+**Web:**
+
+```typescript
+try {
+  await importDrawing(file);
+} catch (error) {
+  Owl.error(error, "The import failed", { format: "dxf" }, {
+    attachments: [{ data: file }],
+  });
 }
 ```
 

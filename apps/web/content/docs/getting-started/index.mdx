@@ -50,7 +50,7 @@ Then give your coding agent a prompt like this:
 ```
 Set up Owlmetry in this project. Load `/owlmetry-cli` to authenticate
 and create a project/app, then load `/owlmetry-swift`, `/owlmetry-android`,
-or `/owlmetry-node` (depending on the platform) to instrument the code.
+`/owlmetry-browser`, or `/owlmetry-node` (depending on the platform) to instrument the code.
 ```
 
 That's it. Your agent reads the skills and takes it from there. The only thing you'll need to do is provide a **6-digit verification code** — the agent will ask for your email, Owlmetry sends you a code, and you paste it back. This creates your account, generates an API key, and the agent handles the rest: creating a project, setting up an app, installing the SDK, and wiring up event tracking.
@@ -96,7 +96,7 @@ From your project's detail page, click **Create App**. Choose the platform that 
 | Web | Browser-based apps |
 | Backend | API servers, workers, serverless functions |
 
-For Apple, Android, and Web platforms, provide a **bundle ID** (e.g., `com.example.myapp`). Backend apps don't need one.
+For Apple and Android, provide the **bundle ID** of the app (e.g., `com.example.myapp`). Backend apps don't need one. For a web app use a fixed site identifier, by convention the primary hostname (`app.example.com`). It is a constant in your SDK config, it is not read from the address bar, and it is not a secret. The client key is public; the server does not check the `Origin` header.
 
 When you create the app, a client API key (`owl_client_...`) is generated automatically. **Copy this key** — you'll need it to configure the SDK.
 
@@ -110,6 +110,7 @@ For a more detailed walkthrough of these steps, see [Using Owlmetry Cloud](/docs
 |-----|-----------|---------|
 | [Swift SDK](/docs/sdks/swift) | iOS, iPadOS, macOS | Swift Package Manager |
 | [Android SDK](/docs/sdks/android) | Android (Kotlin / Compose) | Gradle (`com.owlmetry:owlmetry-android`) |
+| [Web SDK](/docs/sdks/browser) | Websites and web apps | `npm install @owlmetry/browser`, or a [script tag](/docs/sdks/browser/installation#script-tag) |
 | [Node.js SDK](/docs/sdks/node) | Any Node.js backend | `npm install @owlmetry/node` |
 
 ### Swift Quickstart
@@ -180,6 +181,46 @@ Events are buffered and flushed automatically in batches. They appear in the Owl
 
 <Callout>
 For the full Swift SDK reference -- screen tracking, metrics, funnels, and identity -- see the [Swift SDK documentation](/docs/sdks/swift).
+</Callout>
+
+### Web Quickstart
+
+For websites and web apps. Requires a web-platform app and client key from Owlmetry.
+
+#### 1. Install
+
+```bash
+npm install @owlmetry/browser
+```
+
+Zero runtime dependencies. No build step? Use the [script tag](/docs/sdks/browser/installation#script-tag).
+
+#### 2. Configure
+
+Call `Owl.configure()` in the module that starts your app:
+
+```typescript
+import { Owl } from "@owlmetry/browser";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: "owl_client_your_key_here",
+  bundleId: "app.example.com",
+  appVersion: "1.0.0",
+});
+```
+
+#### 3. Log an Event
+
+```typescript
+Owl.info("Opened the price list", { plan: "pro" });
+Owl.error(error, "Could not save the document");
+```
+
+Page loads, route changes, uncaught errors, and failed requests are recorded without more code.
+
+<Callout>
+For sites with visitors in the EU, start with [Privacy & consent](/docs/sdks/browser/privacy-compliance). For the full reference, see the [Web SDK documentation](/docs/sdks/browser).
 </Callout>
 
 ### Node.js Quickstart

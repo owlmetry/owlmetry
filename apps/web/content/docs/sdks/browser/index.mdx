@@ -1,0 +1,104 @@
+---
+title: Web SDK (Browser)
+description: Integrate Owlmetry into websites and web apps with the browser SDK, from npm or a script tag.
+---
+
+The Owlmetry Web SDK (`@owlmetry/browser`) records events, errors, metrics, funnels, screens, and slow or failed requests from the browsers of your visitors. It also has a feedback form and questionnaires. It has no runtime dependencies, sets no cookies, and works with any framework or none.
+
+```bash
+npm install @owlmetry/browser
+```
+
+```typescript
+import { Owl } from "@owlmetry/browser";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: "owl_client_...",
+  bundleId: "app.example.com",
+  appVersion: "1.4.0",
+});
+
+Owl.info("Opened the price list", { plan: "pro" });
+```
+
+The SDK never breaks the page that it runs on: no call throws, and `configure()` returns `false` when the SDK stays off. You can import it in code that also runs on a server. There, all calls do nothing.
+
+<Callout>
+**A site for visitors in the EU?** Read [Privacy & consent](/docs/sdks/browser/privacy-compliance) before you ship. By default the SDK starts at once and writes identifiers to `localStorage`.
+</Callout>
+
+## Entry Points
+
+| Import | Script file | Holds |
+|--------|-------------|-------|
+| `@owlmetry/browser` | `owlmetry.iife.js` (27.8 KB with gzip) | The SDK, including feedback and questionnaires without a UI |
+| `@owlmetry/browser/ui` | `owlmetry.full.iife.js` (37.5 KB with gzip, SDK included) | The feedback form and the questionnaire dialog |
+
+## Features
+
+- **[Events](/docs/sdks/browser/events)**: four log levels with custom attributes. `Owl.error()` takes a text or a caught value, and reads its type, stack, and causes.
+- **[Automatic error capture](/docs/sdks/browser/events#automatic-error-capture)**: uncaught errors and unhandled promise rejections.
+- **[Network tracking](/docs/sdks/browser/events#network-request-tracking)**: failed and slow `fetch` and `XMLHttpRequest` calls.
+- **[Screen tracking](/docs/sdks/browser/screen-tracking)**: page loads and route changes of single-page apps, with the time that each screen was visible.
+- **[Structured metrics](/docs/sdks/browser/metrics)** and **[funnels](/docs/sdks/browser/funnels)**: the same calls as in the other SDKs.
+- **[Identity](/docs/sdks/browser/identity)**: an anonymous ID per browser, linked to your user after login, and sessions that all tabs share.
+- **[User properties](/docs/sdks/browser/user-properties)**: your own values, and the campaign of the first visit.
+- **[Feedback](/docs/sdks/browser/feedback)** and **[questionnaires](/docs/sdks/browser/questionnaires)**: ready-made UI, or calls for your own UI.
+- **[File attachments](/docs/sdks/browser/events#file-attachments)**: files up to 10 MiB with an event.
+- **[Consent](/docs/sdks/browser/privacy-compliance)**: nothing is stored or sent until the visitor decides, when you ask for that.
+- **Reliable delivery**: events go out in compressed batches, also when the page closes. Events that could not be sent wait in `localStorage` for the next visit.
+
+## Auto-Captured Data
+
+Every event includes:
+
+| Field | Value |
+|-------|-------|
+| `session_id` | The [session](/docs/sdks/browser/identity#sessions) of the visitor |
+| `user_id` | Your user ID after `Owl.setUser()`, otherwise the anonymous ID |
+| `screen_name` | The current [screen](/docs/sdks/browser/screen-tracking) |
+| `environment` | `web` |
+| `device_model` | Browser, major version, and form factor, for example `Chrome 131 (Desktop)` |
+| `os_version` | For example `iOS 17.5`. Many browsers hide the exact version; then only the name is sent |
+| `locale`, `preferred_language` | From the language settings of the browser, for example `en_US` and `en-US` |
+| `app_version`, `build_number` | From your configuration |
+| `is_dev` | `true` on a local development server. See [isDev](/docs/sdks/browser/configuration#isdev-and-data-mode) |
+| `_connection` | `offline`, `wifi`, `cellular`, or `ethernet`, but only when the browser tells |
+| `sdk_name`, `sdk_version` | `owlmetry-browser` and its version |
+
+The country is [derived by the server](/docs/concepts/events#country-server-derived). The SDK does not send it.
+
+## Not on the Web
+
+- **Apple Search Ads attribution.** The Web SDK stores the [campaign of the first visit](/docs/sdks/browser/user-properties#first-touch-attribution) instead.
+- **Push registration.** The SDK does not register web push subscriptions.
+- **Source maps.** The dashboard shows stacks as the browser reports them. See [Minified stacks](/docs/sdks/browser/events#minified-stacks).
+- **`withUser()`, `withSession()`, and `wrapHandler()`.** They belong to the [Node.js SDK](/docs/sdks/node). A browser has one user at a time.
+
+## Differences from the Swift SDK
+
+The calls have the same names as in the [Swift SDK](/docs/sdks/swift). These differences matter most when you use both:
+
+| Area | Swift SDK | Web SDK |
+|------|-----------|---------|
+| `configure()` | Throws | Returns `false` and writes the reason to the console |
+| Calls before `configure()` | Dropped | The first 100, and every consent call, are kept and replayed |
+| Second `configure()` | Starts a new session | Ignored when endpoint, key, and bundle ID are the same |
+| Session | One per app launch | Ends after 30 idle minutes, and is shared by all tabs |
+| `clearUser()` | Keeps the anonymous ID | Always starts a new anonymous user and a new session |
+| Uncaught errors | Not captured | Captured |
+| Screens | View modifier | Automatic, and `Owl.screen()` |
+| Successful requests | Always recorded | Recorded only when they are slow, or with `captureSuccess` |
+| `launchCount` | App launches | Sessions |
+| Attachments | Up to 2 GiB | Up to 10 MiB, on HTTPS or `localhost` |
+| `consoleLogging` | On | On only in development |
+
+The full list, with the reasons, is in [`PARITY.md`](https://github.com/owlmetry/owlmetry-browser/blob/main/PARITY.md) of the SDK repository.
+
+## Getting Started
+
+- [Installation](/docs/sdks/browser/installation)
+- [Configuration](/docs/sdks/browser/configuration)
+- [Privacy & consent](/docs/sdks/browser/privacy-compliance)
+- [Frameworks](/docs/sdks/browser/frameworks): React, Next.js, Vue, and plain scripts

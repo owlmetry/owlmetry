@@ -34,7 +34,7 @@ Create a new app under a project. Returns a `client_secret` for SDK use. Require
 | `name` | string | Yes | App name |
 | `platform` | string | Yes | `apple`, `android`, `web`, or `backend` |
 | `project_id` | UUID | Yes | Parent project ID |
-| `bundle_id` | string | Conditional | Required for non-backend platforms. Immutable after creation. |
+| `bundle_id` | string | Conditional | Required for non-backend platforms. For `web`, the primary hostname of the site (e.g., `app.example.com`). Immutable after creation. |
 
 ```json
 {

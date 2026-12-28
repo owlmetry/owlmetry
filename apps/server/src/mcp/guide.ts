@@ -1,6 +1,6 @@
 export const GUIDE_CONTENT = `# Owlmetry — Agent Guide
 
-Owlmetry is a self-hosted analytics platform for mobile and backend apps. It captures events, structured metrics, and funnel conversions from client SDKs (Swift, Node.js), stores them in a partitioned PostgreSQL database, and exposes query and management APIs.
+Owlmetry is a self-hosted analytics platform for mobile, web, and backend apps. It captures events, structured metrics, and funnel conversions from SDKs (Swift, Android, Web, Node.js), stores them in a partitioned PostgreSQL database, and exposes query and management APIs.
 
 You are connected via MCP using an **agent key** (\`owl_agent_...\`). Agent keys are for reading data and managing resources. **Client keys** (\`owl_client_...\`) are used by SDKs for event ingestion — you will not ingest events yourself, but you will retrieve client keys when creating apps for SDK configuration. **Import keys** (\`owl_import_...\`) are for bulk-importing historical event data — you can create these with the \`create-import-key\` tool.
 
@@ -10,7 +10,7 @@ Owlmetry organises resources in a **Team → Project → Apps** hierarchy:
 
 - **Team** — the top-level account. All resources (projects, apps, keys) are team-scoped. Use \`whoami\` to see your team and permissions.
 - **Project** — groups related apps under one product (e.g., "MyApp" project). Metrics and funnels are defined at the project level so they span all apps in the project. Each project has configurable data retention policies for events (default: 120 days), metrics (default: 365 days), and funnels (default: 365 days).
-- **App** — represents a single deployable artifact. Each app has a \`platform\` (\`apple\`, \`android\`, \`web\`, \`backend\`) and, for non-backend platforms, a \`bundle_id\`. Creating an app auto-generates a \`client_secret\` for SDK use.
+- **App** — represents a single deployable artifact. Each app has a \`platform\` (\`apple\`, \`android\`, \`web\`, \`backend\`) and, for non-backend platforms, a \`bundle_id\`. For a web app the \`bundle_id\` is the primary hostname of the site (e.g. \`app.example.com\`); it must exactly match the \`bundleId\` in the browser SDK config. Creating an app auto-generates a \`client_secret\` for SDK use.
 
 Projects group apps cross-platform: an iOS app and its backend API can share the same project, enabling unified funnel and metric analysis across both.
 
@@ -31,7 +31,7 @@ All list tools support an optional \`team_id\` parameter to scope results.
 Events are raw log records emitted by SDKs — every \`Owl.info()\`, \`Owl.error()\`, \`Owl.step()\`, etc. Each event has:
 - **level**: \`info\`, \`debug\`, \`warn\`, \`error\`
 - **message**: the log message or event name
-- **session_id**: unique per SDK \`configure()\` call, groups events in a session. See **Cross-SDK Session Correlation** below for the iOS-to-Node pattern.
+- **session_id**: groups events in a session. Unique per SDK \`configure()\` call; in the browser SDK, one visit that spans page loads and tabs and ends after 30 idle minutes. See **Cross-SDK Session Correlation** below for the client-to-Node pattern.
 - **user_id**: optional, set via identity claim
 - **screen_name**: optional, from SDK screen tracking
 - **environment**: the runtime — \`ios\`, \`ipados\`, \`macos\`, \`watchos\`, \`android\`, \`web\`, \`backend\`
@@ -43,14 +43,14 @@ Query events when debugging specific issues, investigating user behavior, or rev
 
 Every SDK emits events under a \`session_id\`. By default the Node SDK's session is **per-process** — shared across every request the process handles — which is almost never what you want for a multi-client backend. To make client and backend events show up together under one session, forward the client's session id with each request.
 
-The pattern (iOS → Node):
+The pattern (mobile or browser → Node):
 
-1. **Client (Swift)**: read \`Owl.sessionId\` and attach it to outgoing requests as an \`X-Owl-Session-Id\` header.
+1. **Client (mobile or browser)**: read \`Owl.sessionId\` and attach it to outgoing requests as an \`X-Owl-Session-Id\` header. In a browser, read it for each request (sessions expire) and send it only to your own backend; a backend on another origin must list the header in its \`Access-Control-Allow-Headers\`.
 2. **Backend (Node)**: pull the header off the request and either wrap the handler in \`Owl.withSession(sessionId)\` (all events inside that scope pick it up) or pass \`{ sessionId }\` to each individual log call.
 
 **Precedence**: per-call \`options.sessionId\` > \`withSession(...)\` scope > default session from \`configure()\`. Non-UUID values are silently ignored, so it is safe to forward the header unconditionally.
 
-Result: one logical user interaction (tap → API call → DB query → response → UI update) lands under a single \`session_id\`. \`investigate-event\` and \`query-events\` with \`session_id\` filters then return the full cross-app timeline automatically. Wire this up on any project that has both a Swift app and a Node backend in the same project — it is the whole point of grouping them under one project.
+Result: one logical user interaction (tap → API call → DB query → response → UI update) lands under a single \`session_id\`. \`investigate-event\` and \`query-events\` with \`session_id\` filters then return the full cross-app timeline automatically. Wire this up on any project that has both a client app (mobile or web) and a Node backend in the same project — it is the whole point of grouping them under one project.
 
 Full setup snippets (Fastify/Express hook + Swift \`URLSession\` interceptor) live in the \`owlmetry-node\` Claude Code skill — install via \`/plugin marketplace add owlmetry/owlmetry-skills\` → \`/plugin install owlmetry@owlmetry-skills\`, then open the "Per-Request Session Scoping" section of \`owlmetry-node\`.
 
@@ -80,10 +80,13 @@ Maximum 20 steps per funnel. Funnel slugs follow the same rules as metric slugs.
 ### Data Modes
 The \`data_mode\` parameter filters development vs production events:
 - \`production\` (default) — real user data only
-- \`development\` — test/debug data only (SDKs auto-detect: DEBUG builds on iOS, \`NODE_ENV !== "production"\` on Node)
+- \`development\` — test/debug data only (SDKs auto-detect: DEBUG builds on iOS, \`NODE_ENV !== "production"\` on Node, a local development server on the web — \`localhost\` or a loopback address with plain HTTP or an explicit port; web previews and staging must set \`isDev\` themselves)
 - \`all\` — both
 
 Available on: \`query-events\`, \`query-metric\`, \`list-metric-events\`, \`query-funnel\`.
+
+### Public Client Keys
+The client key, \`bundle_id\`, and endpoint of a **web** app are public: every visitor can read them, and \`bundle_id\` is a label, not an origin check. A web client key can send events as any \`user_id\` and claim an anonymous id into any user id (true for every client SDK), and send feedback and questionnaire answers as any \`user_id\`. For a user id it knows, it can also set or delete every non-reserved user property (including values a backend or another app wrote, such as \`plan\`), dismiss all questionnaires of the project, read, change or submit that user's unfinished questionnaire draft of the same web app, and learn whether they answered or dismissed a questionnaire. So use unguessable user ids, not emails, and do not treat user properties as trusted data. It cannot read team data or user properties, write reserved property keys (\`_*\`, \`rc_*\`, \`asa_*\`, \`attribution_source\`), use the attribution route, delete attachments, start sync jobs, upload an attachment above 10 MiB, or touch a questionnaire draft saved by another app. The server rate-limits web client keys per visitor IP and per key (ingest costs one token per 20 events; excess requests get \`429\` with \`Retry-After\`). To respond to abuse, the client key must be replaced. **You cannot do this with an agent key**: it can create only import keys and cannot delete keys. Ask a team owner or admin to create a new client key for the same app on the **API Keys** page of the dashboard, ship it in the site, and then delete the old key there. Do not create a second app as a workaround.
 
 ### Time Formats
 All time parameters (\`since\`, \`until\`) accept:
@@ -186,7 +189,7 @@ To fully investigate an issue, follow this workflow:
 8. **Resolve or escalate**: \`resolve-issue\` with the fix version once patched (the version is required so the regression detector has something to compare against). Use \`silence-issue\` when there's nothing to fix and you don't want to hear about it again. Use \`snooze-issue\` when you suspect a one-off — same as silence but auto-reopens to \`new\` if the error recurs. Leave the comment for the team to act on otherwise.
 
 ### Feedback
-Free-text user feedback. Two ingest paths: mobile apps via the Swift SDK (\`OwlFeedbackView\` / \`Owl.sendFeedback\`), and server handlers via the Node SDK (\`Owl.sendFeedback\`) — use the Node path when a team collects feedback through their own frontend (form, chat widget, support page) and wants it forwarded into Owlmetry. Each feedback row captures \`message\`, optional \`submitter_name\` and \`submitter_email\`, plus the session, user, app version, device, environment, and country — automatically on mobile, caller-supplied on Node.
+Free-text user feedback. Three ingest paths: mobile apps via the Swift and Android SDKs (\`OwlFeedbackView\` / \`Owl.sendFeedback\`), websites directly via the browser SDK (\`openFeedback()\` / \`mountFeedback()\` / \`Owl.sendFeedback\`), and server handlers via the Node SDK (\`Owl.sendFeedback\`) — use the Node path when a team's own backend receives the feedback (form, chat widget, support page) and should forward it into Owlmetry. Each feedback row captures \`message\`, optional \`submitter_name\` and \`submitter_email\`, plus the session, user, app version, device, environment, and country — automatically on mobile and web, caller-supplied on Node. Feedback from the browser SDK has no session and no user when the visitor did not give consent.
 
 - **Status lifecycle** — free transitions between \`new\`, \`in_review\`, \`addressed\`, \`dismissed\`. No forced order; \`dismissed\` is the "not actionable" state.
 - **Comments** — investigation notes from users (\`👤\`) and agents (\`🕶️\`), mirror the issue-comment model.
@@ -196,11 +199,12 @@ Free-text user feedback. Two ingest paths: mobile apps via the Swift SDK (\`OwlF
 Typical workflow: \`list-feedback\` filtered to \`status: "new"\` → \`get-feedback\` to read the message and linked session → \`investigate-event\` on an event from that session to understand what the user was doing → \`add-feedback-comment\` with root cause or a cross-link to a related issue → \`update-feedback-status\` to \`in_review\` or \`addressed\`.
 
 ### Questionnaires
-Structured multi-question surveys, complementary to free-text feedback. Each questionnaire has an immutable \`slug\` and a JSON \`schema\` of up to 30 questions (\`text\`, \`single_choice\`, \`multi_choice\`, \`rating\` 1–5, \`nps\` 0–10). The Swift SDK fetches the spec by slug and renders it via \`OwlQuestionnaireView\` (or auto-triggers via \`.owlQuestionnaire(...)\` view modifier on the Nth launch). Each submitted response stores its own \`schema_snapshot\` (captured at completion) so editing the parent definition never retroactively changes how historical answers render.
+Structured multi-question surveys, complementary to free-text feedback. Each questionnaire has an immutable \`slug\` and a JSON \`schema\` of up to 30 questions (\`text\`, \`single_choice\`, \`multi_choice\`, \`rating\` 1–5, \`nps\` 0–10). The Swift, Android, and Web SDKs fetch the spec by slug and render it: from code (\`OwlQuestionnaireView\` on mobile, \`presentQuestionnaire()\` in the browser) or by an automatic trigger on the Nth launch (\`.owlQuestionnaire(...)\` in SwiftUI, \`autoPresentQuestionnaire()\` in the browser, where a launch is a session). Each submitted response stores its own \`schema_snapshot\` (captured at completion) so editing the parent definition never retroactively changes how historical answers render.
 
-- **Progressive responses** — the Swift SDK persists answers on every Next tap, not just on Submit. A user who answers Q1 then quits has a row in \`questionnaire_responses\` with \`submitted_at = null\`, \`status = 'draft'\`, \`schema_snapshot = null\`, and \`{q1: ...}\` in \`answers\`. Subsequent Next taps merge new keys onto the same row (re-saves overwrite). On the final Submit, \`submitted_at\` flips to non-null, \`status\` becomes \`new\`, and the live schema is snapshotted. The team notification fires only on the flip — drafts don't ping. Drafts appear in \`list-questionnaire-responses\` and \`get-questionnaire-analytics\` by default (so abandonment shows up as a drop-off curve in the per-question rollups); pass \`submitted_only: true\` to filter them out.
+- **Progressive responses** — the SDK persists answers on every Next tap, not just on Submit. A user who answers Q1 then quits has a row in \`questionnaire_responses\` with \`submitted_at = null\`, \`status = 'draft'\`, \`schema_snapshot = null\`, and \`{q1: ...}\` in \`answers\`. Subsequent Next taps merge new keys onto the same row (re-saves overwrite). On the final Submit, \`submitted_at\` flips to non-null, \`status\` becomes \`new\`, and the live schema is snapshotted. The team notification fires only on the flip — drafts don't ping. Drafts appear in \`list-questionnaire-responses\` and \`get-questionnaire-analytics\` by default (so abandonment shows up as a drop-off curve in the per-question rollups); pass \`submitted_only: true\` to filter them out.
 - **Resume across launches** — if a user has an unsubmitted draft, \`GET /v1/questionnaires/:slug\` (the SDK eligibility check) returns \`in_progress: { response_id, answers }\` alongside the spec, and the SDK lands them at the first unanswered question with prior answers pre-filled.
-- **Slug** — immutable after creation. The Swift SDK references it directly; renaming would orphan the in-app integration.
+- **Slug** — immutable after creation. The SDK code references it directly; renaming would orphan the integration.
+- **Question ids** — 1-32 lowercase letters, digits, and underscores. Do not use \`constructor\` or \`__proto__\`: the server accepts them, but the browser SDK refuses the whole questionnaire (\`fetchQuestionnaire()\` rejects with \`server_error\`, and no dialog opens).
 - **Dismissal** — when a user taps "Don't show again" in any questionnaire sheet, the SDK calls \`POST /v1/questionnaires/dismiss\` and the server writes \`_questionnaires_dismissed_at\` to \`app_users.properties\`. Globally one-and-done across every questionnaire in the project for that user — survives reinstall.
 - **One response per user per slug** — partial unique index drives the race-safe upsert; duplicate completed submission returns 409 \`already_responded\`. Drafts can resume any number of times until completion.
 - **Schema versioning** — none in V1. Edits to a questionnaire's \`schema\` apply going forward; submitted responses keep their captured \`schema_snapshot\`. Drafts render against the live schema until completion — at submit time, answers whose question id is no longer in the schema are pruned.
@@ -213,7 +217,7 @@ Typical workflow: \`create-questionnaire\` with a slug + schema → wait for SDK
 ### Event Attachments (limited resource)
 SDKs can optionally upload a file alongside an error event (e.g. the input image that failed to convert, a 3D model file that failed to parse). These show up as \`attachments\` on \`get-event\` and \`get-issue\` responses and can be downloaded via \`get-attachment\` which returns a short-lived signed URL.
 
-**Attachments are a limited, finite resource.** Each project has a storage quota (default 5 GB) and each end-user has their own bucket within that project (default 250 MB per user). Uploads that would exceed the per-user bucket are rejected with \`413 user_quota_exhausted\`; ones that would exceed the project ceiling return \`413 quota_exhausted\`. Either way the event still posts, but the attachment does not. Before asking a user to re-run a scenario with a file attached, call \`get-project-attachment-usage\` (optionally with that user's \`user_id\`) so you know whether there's headroom.
+**Attachments are a limited, finite resource.** Each project has a storage quota (default 5 GB) and each end-user has their own bucket within that project (default 250 MB per user). Uploads that would exceed the per-user bucket are rejected with \`413 user_quota_exhausted\`; ones that would exceed the project ceiling return \`413 quota_exhausted\`. Either way the event still posts, but the attachment does not. The browser SDK also skips a file above 10 MiB, a file that would make more than 20 files or 40 MiB wait for upload, and every file without the consent of the visitor. Before asking a user to re-run a scenario with a file attached, call \`get-project-attachment-usage\` (optionally with that user's \`user_id\`) so you know whether there's headroom.
 
 **When attachments help investigations**:
 - A media-conversion error where the input bytes are needed to reproduce the bug.
@@ -270,7 +274,7 @@ Every mutation (create, update, delete) on resources is recorded in audit logs w
 - \`get-app\` — Get app by ID (includes \`client_secret\`)
 - \`create-app\` — Create app (needs \`apps:write\`): \`name\`, \`platform\`, \`project_id\`, optional \`bundle_id\`
   - Platforms: \`apple\`, \`android\`, \`web\`, \`backend\`
-  - \`bundle_id\` required for non-backend, immutable after creation
+  - \`bundle_id\` required for non-backend, immutable after creation. For \`web\`, use the primary hostname of the site (\`app.example.com\`), the exact value that goes into \`bundleId\` of the browser SDK
   - Returns \`client_secret\` for SDK configuration
   - **Naming (strict)**: app names MUST always be \`<project name> <platform>\` — e.g. "Lofi iOS", "Lofi Android", "Lofi Web", "Lofi Backend". Never omit the platform suffix, even if the project name seems to imply a platform.
 - \`update-app\` — Update app name (needs \`apps:write\`)
@@ -334,7 +338,7 @@ Every app response includes \`latest_app_version\`, \`latest_app_version_updated
 ### Attachments
 - \`list-attachments\` — filter by event, issue, or project
 - \`get-attachment\` — metadata + 60-second signed download URL
-- \`delete-attachment\` — soft-delete once no longer useful (frees quota)
+- \`delete-attachment\` — soft-delete once no longer useful (frees quota; needs \`issues:write\`)
 - \`get-project-attachment-usage\` — check quota headroom before recommending re-runs
 
 ### Time-Series Rollups
@@ -381,7 +385,7 @@ Your agent key has specific permissions. Common permission sets:
 | \`funnels:read\` | list-funnels, get-funnel, query-funnel |
 | \`funnels:write\` | create-funnel, update-funnel, delete-funnel |
 | \`issues:read\` | list-issues, get-issue, list-issue-comments |
-| \`issues:write\` | resolve-issue, silence-issue, reopen-issue, claim-issue, merge-issues, add-issue-comment |
+| \`issues:write\` | resolve-issue, silence-issue, reopen-issue, claim-issue, merge-issues, add-issue-comment, delete-attachment |
 | \`integrations:read\` | list-providers, list-integrations |
 | \`integrations:write\` | add-integration, update-integration, remove-integration, copy-integration, sync-integration |
 | \`jobs:read\` | list-jobs, get-job |
@@ -437,24 +441,28 @@ SDK integration guides live in the **\`owlmetry-skills\` Claude Code plugin mark
 /plugin install owlmetry@owlmetry-skills
 \`\`\`
 
-That exposes three skills Claude Code can load on demand:
+That exposes six skills Claude Code can load on demand:
 
 | Skill | SDK | Use when |
 |---|---|---|
 | \`owlmetry-swift\` | Swift SDK | Instrumenting iOS, iPadOS, or macOS apps (SwiftUI or UIKit) |
+| \`owlmetry-android\` | Android SDK | Instrumenting Android apps (Kotlin, Jetpack Compose) |
+| \`owlmetry-browser\` | Web SDK | Instrumenting websites and web apps in the browser (React, Next.js, Vue, Svelte, plain script tag, etc.) |
 | \`owlmetry-node\` | Node.js SDK | Instrumenting backend services (Express, Fastify, serverless, etc.) |
 | \`owlmetry-cli\` | CLI | Signing up, creating projects/apps, defining metrics and funnels, querying events |
+| \`owlmetry-investigate-issues\` | — | Triaging open issues, from the first look to the fix |
 
-Each skill covers the full surface. Summary:
+Each SDK skill covers the full surface of its SDK. Summary:
 
 - **Swift** — package installation, \`Owl.configure()\`, event logging, automatic screen tracking, structured metrics, funnels, user identity, user properties, **error attachments**, **feedback collection** (drop-in \`OwlFeedbackView\` or programmatic \`Owl.sendFeedback\`), **Apple Search Ads attribution** (auto-capture, opt-out, manual submission), and reading \`Owl.sessionId\` to forward to a backend for session correlation.
+- **Web** — npm or script-tag installation, \`Owl.configure()\`, **consent** (\`pending\` until the visitor decides), event logging, automatic capture of uncaught errors, failed or slow requests, and page changes, structured metrics, funnels, user identity, user properties with first-visit campaign capture, file attachments, **feedback** and **questionnaires** (drop-in UI or headless), Content Security Policy setup, and sending \`Owl.sessionId\` to a backend for session correlation.
 - **Node** — package installation, \`Owl.configure()\`, event logging, structured metrics, funnels, user identity, user properties, **error attachments**, **feedback forwarding** (when the team collects feedback through their own frontend and wants it pushed to Owlmetry with \`Owl.sendFeedback\`), and **per-request session/user scoping** (\`Owl.withSession(...)\` / \`Owl.withUser(...)\` / per-call \`options.sessionId\`) for linking backend events to a client session via the \`X-Owl-Session-Id\` header.
 
 **Note:** The guides reference CLI commands for creating metrics and funnels. You can use the equivalent MCP tools instead (\`create-metric\`, \`create-funnel\`).
 
 ## Key Notes
 
-- \`bundle_id\` is **immutable after creation** — to change it, delete and recreate the app. Backend apps have no bundle_id.
+- \`bundle_id\` is **immutable after creation** — to change it, delete and recreate the app. For web apps it is the primary hostname of the site. Backend apps have no bundle_id.
 - Agent keys are for reading/managing. Client keys are for SDK event ingestion.
 - Metric and funnel definitions must exist on the server before the SDK emits events for that slug.
 - Cursor-based pagination: use the \`cursor\` from the response to fetch the next page. \`has_more\` indicates more results.

@@ -1,0 +1,214 @@
+---
+title: Questionnaires
+description: Show surveys on your site with presentQuestionnaire() and autoPresentQuestionnaire(), or build your own UI.
+---
+
+import Concept from '../../../_snippets/questionnaires.mdx';
+
+<Concept />
+
+The dialog is a part of `@owlmetry/browser/ui`. The calls for your own UI are in `@owlmetry/browser`.
+
+## Prerequisite
+
+Create a questionnaire with a slug first, in the [dashboard](/dashboard/questionnaires), with the [CLI](/docs/cli/questionnaires), or with [MCP](/docs/mcp/questionnaires). The SDK shows questionnaires but does not define them.
+
+Do not use the slug `count`. The API has another endpoint at that address, so the SDK cannot fetch such a questionnaire.
+
+Do not use the question IDs `constructor` and `__proto__`. The server accepts them, but the Web SDK refuses the whole questionnaire, because every JavaScript object already has these names.
+
+Questionnaires need [consent](/docs/sdks/browser/privacy-compliance), because each answer carries the ID of the visitor.
+
+## Show It Automatically
+
+```typescript
+import { Owl } from "@owlmetry/browser";
+import { autoPresentQuestionnaire } from "@owlmetry/browser/ui";
+
+Owl.configure({ endpoint, apiKey, bundleId });
+
+const stop = autoPresentQuestionnaire("post-onboarding", {
+  trigger: { launches: 3, daysSinceFirstLaunch: 7 },
+  isEligible: () => !currentUser?.isPaid,
+});
+```
+
+The SDK checks the trigger at once, and again each time the visitor comes back to the page. When the trigger is reached and the visitor may answer, the dialog opens. One questionnaire opens by itself at most once per session, in all tabs together.
+
+Call it after `Owl.configure()`. When the visitor gives consent later, the dialog can open at the next return to the page. The returned function stops the checks, for example when a component is removed. An open dialog stays open.
+
+### Triggers
+
+All conditions must be true. Without `trigger`, the questionnaire opens at the first chance.
+
+| Condition | True when |
+|-----------|-----------|
+| `launches` | The browser had at least this many sessions (`Owl.launchCount`) |
+| `foregrounds` | The visitor came back to a hidden page at least this often (`Owl.foregroundCount`) |
+| `daysSinceFirstLaunch` | The first session was at least this many days ago |
+| `hoursSinceFirstLaunch` | The first session was at least this many hours ago |
+
+`{ manual: true }` never opens the dialog. For a condition of your own, use `isEligible`.
+
+The counters are stored in the browser. Safari deletes them after seven days without a visit, so `daysSinceFirstLaunch: 30` is reached there only by visitors who come back every week.
+
+## Show It from Your Code
+
+```typescript
+import { presentQuestionnaire } from "@owlmetry/browser/ui";
+
+const outcome = await presentQuestionnaire("post-import");
+if (outcome.status === "submitted") {
+  console.log("Stored as", outcome.receipt.id);
+}
+```
+
+The promise resolves when the dialog closes. It never rejects:
+
+| `status` | Meaning |
+|----------|---------|
+| `submitted` | The answers are stored. `receipt` has `id`, `createdAt`, and `wasSubmitted`. |
+| `cancelled` | The visitor closed the dialog, your page removed it, or the [user changed or the SDK was stopped](#when-the-visitor-or-the-page-changes). |
+| `dismissed` | The visitor wants to see no questionnaire again. |
+| `ineligible` | The visitor may not answer. `reason` is `already_responded`, `globally_dismissed`, or `inactive`. |
+| `unavailable` | Nothing was shown: the SDK is not configured, consent is missing, the questionnaire could not be fetched, the user logged out or the SDK was stopped while it loaded, the browser has no modal dialogs, or another dialog of the SDK is open. The console tells which. |
+
+`ineligible` can also come after the dialog was open. This happens when the visitor submitted the questionnaire in another tab, or went on in a mobile app, and the server therefore refuses the answers.
+
+With the script tag, load `owlmetry.full.iife.js` and call `Owlmetry.ui.presentQuestionnaire()`.
+
+## How the Dialog Behaves
+
+1. With `showsConsent`, the dialog first asks for a moment of time. The visitor can start, choose **Maybe later**, or choose **Don't ask again**. The last one hides all questionnaires for this user after a confirmation.
+2. Each question has its own page, with a progress bar and the buttons Back, Next, and Cancel.
+3. Each **Next** saves the answers as a draft. **Submit** on the last page completes the response.
+4. A visitor with a draft continues at the first question without an answer. The dialog does not ask for time again.
+
+Escape closes the dialog like Cancel does. The draft stays.
+
+### When the Visitor or the Page Changes
+
+- **The user logs out, or another user is set, while the dialog is open.** The next step ends the questionnaire with an error page. A step is Next, Submit, Back, the button that starts the questionnaire, or the confirmation of **Don't ask again**. Nothing is sent or recorded for the next visitor, and the outcome is `cancelled`. A logout in another tab has the same effect. A login does not end the dialog.
+- **The user logs out while the questionnaire loads.** No dialog opens. `presentQuestionnaire()` resolves with `unavailable`, and `autoPresentQuestionnaire()` checks again at the next return to the page.
+- **Your page calls `Owl.shutdown()`, or `Owl.configure()` with another endpoint, key, or bundle ID.** This has the same effect as a logout, also when the SDK runs again by then. An open questionnaire ends at the next step with the error page, and the outcome is `cancelled`. A questionnaire that still loads does not open, and `presentQuestionnaire()` resolves with `unavailable`.
+- **The visitor denies consent while the questionnaire loads.** No dialog opens, and `presentQuestionnaire()` resolves with `unavailable`.
+- **The visitor denies consent while the dialog is open.** The dialog stays open. Next goes on without saving, and Submit shows that consent is missing. Nothing is sent.
+- **Your page removes the dialog**, for example with its whole `<body>`. The dialog counts as closed. The outcome is `cancelled`, or the result of a submit that was on its way.
+
+### Options
+
+Both functions take these options:
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `showsConsent` | `true` for `autoPresentQuestionnaire()`, `false` for `presentQuestionnaire()` | Asks for a moment of time first. |
+| `force` | `false` | Also shows a questionnaire that the visitor answered or dismissed, and ignores `trigger` and `isEligible`. For previews only. An inactive questionnaire stays hidden. |
+| `strings` | English | Your own [texts](#texts). |
+| `onSubmitted` | none | Gets the receipt after the visitor closes the confirmation. When the dialog closes while it sends, it is called when the answer arrives. |
+| `onCancel` | none | The dialog closed and nothing was submitted. |
+| `onDismissed` | none | The visitor wants to see no questionnaire again. |
+| `theme`, `tint`, `styleNonce` | see [Theming](/docs/sdks/browser/feedback#theming) | The look of the dialog, as for the feedback form. `tint` must be a [plain color](/docs/sdks/browser/feedback#a-color-of-your-page). |
+
+`autoPresentQuestionnaire()` also takes `trigger` and `isEligible`.
+
+To see an automatic questionnaire again in the same session while you develop, call `Owl._debugClearShownQuestionnaires()`.
+
+## Drafts on the Web and on Mobile
+
+A user has one response per questionnaire in a project. A web app can only read and change drafts of its own, because its client key is public:
+
+- A draft from a mobile app cannot be continued on your site. The visitor counts as `already_responded` there.
+- A draft from your site **can** be continued in a mobile app with the same user ID. When the mobile app saves into it, the draft moves to that app. From then on, your site cannot read or change it, and the visitor counts as `already_responded`.
+
+See [Drafts across apps](/docs/concepts/questionnaires#drafts-across-apps).
+
+## Dismissing from Code
+
+For a switch in your settings page:
+
+```typescript
+await Owl.dismissQuestionnaires();
+```
+
+This hides all questionnaires of the project for this user, also in your other apps. The promise resolves with the time of the dismissal.
+
+## Texts
+
+The built-in texts are English. Replace any of them with `strings`:
+
+```typescript
+autoPresentQuestionnaire("post-onboarding", {
+  strings: {
+    consentTitle: "Got a minute?",
+    consentAccept: "Sure",
+    consentLater: "Not now",
+    submitButton: "Send",
+  },
+});
+```
+
+| Group | Names |
+|-------|-------|
+| Question for time | `consentTitle`, `consentBody`, `consentAccept`, `consentLater`, `consentNever` |
+| Confirmation of "Don't ask again" | `doNotShowAgainConfirmTitle`, `doNotShowAgainConfirmMessage`, `doNotShowAgainConfirmAction`, `doNotShowAgainCancel` |
+| Questions | `title`, `requiredLabel`, `npsLowLabel`, `npsHighLabel`, `progressLabel`, `nextButton`, `backButton`, `cancelButton`, `submitButton`, `submittingButton` |
+| End | `successTitle`, `successBody`, `doneButton`, `errorTitle`, `errorRequiredMissing`, `errorGeneric`, `okButton` |
+
+`progressLabel` is for screen readers. The SDK replaces `{current}` and `{total}` in it. A description of the questionnaire on the server is shown in place of `consentBody`.
+
+## Your Own UI
+
+Fetch the questionnaire, save each step as a draft, and submit at the end:
+
+```typescript
+import { Owl, type OwlQuestionnaireAnswers } from "@owlmetry/browser";
+
+const { questionnaire, inProgress, ineligibleReason } = await Owl.fetchQuestionnaire("post-import");
+if (!questionnaire) {
+  console.log("Not shown:", ineligibleReason);
+} else {
+  const answers: OwlQuestionnaireAnswers = { ...inProgress?.answers };
+
+  // After each question:
+  answers.q_rating = 5;
+  await Owl.saveQuestionnaireResponse(questionnaire.slug, answers, { isComplete: false });
+
+  // At the end:
+  const receipt = await Owl.saveQuestionnaireResponse(questionnaire.slug, answers, { isComplete: true });
+  if (receipt.wasSubmitted) showThanks();
+}
+```
+
+| Question type | Answer |
+|---------------|--------|
+| `text` | Text, up to 4000 characters |
+| `single_choice` | ID of the option |
+| `multi_choice` | Array of option IDs |
+| `rating` | Whole number from 1 to `scale` |
+| `nps` | Whole number from 0 to 10 |
+
+Pass **all** answers at each call. A question that had an answer and has none now loses it on the server too. You can also set it to `null`.
+
+`receipt.wasSubmitted` is `true` only for the call that completed the response. `Owl.fetchQuestionnaire(slug, { force: true })` also gets a questionnaire that the visitor answered or dismissed.
+
+### Errors
+
+The calls reject with an `OwlError`. Compare its `code`:
+
+| Code | Cause |
+|------|-------|
+| `consent_denied` | Consent is pending or denied. `fetchQuestionnaire()` also rejects when the visitor denies it before the answer arrives. |
+| `not_configured` | `Owl.configure()` was not called, or it returned `false`. |
+| `not_found` | The project has no questionnaire with this slug. |
+| `invalid_input` | The slug has a wrong form, or a required question has a type that this version does not know. |
+| `invalid_answers` | An answer does not fit its question, or a required answer is missing. |
+| `network_error`, `timeout` | The server did not answer. |
+| `server_error` | Any other answer. See `status` and `body` of the error. `fetchQuestionnaire()` also rejects with it when a question has the ID [`constructor` or `__proto__`](#prerequisite). The ready-made dialog then does not open, and its outcome is `unavailable`. |
+
+A `server_error` with the status `409` means that the response is closed for your site: the visitor submitted it already, or went on in a mobile app. Do not try again.
+
+A visitor who may not answer is no error for `fetchQuestionnaire()`: `questionnaire` is `null`, and `ineligibleReason` tells why.
+
+## Where Responses Land
+
+Responses appear in the dashboard under **Questionnaires**, with statistics for each question. You can also read them with [`owlmetry questionnaires`](/docs/cli/questionnaires) and the [MCP tools](/docs/mcp/questionnaires).

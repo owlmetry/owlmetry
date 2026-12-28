@@ -48,7 +48,7 @@ Every app has a broad `platform` that categorizes what kind of build it is:
 |---|---|---|
 | `apple` | iOS, iPadOS, or macOS app | Yes |
 | `android` | Android app | Yes |
-| `web` | Web application | Yes |
+| `web` | Website or web application in the browser | Yes |
 | `backend` | Server-side application | No |
 
 ### Environments
@@ -81,6 +81,8 @@ Each platform allows a specific set of environments:
 
 Apps with a platform other than `backend` require a `bundle_id` (e.g., `com.example.myapp`). The ingest endpoint validates that the `bundle_id` in each request matches the app's registered bundle ID on every ingestion request.
 
+For a web app use a fixed site identifier, by convention the primary hostname (`app.example.com`). It is a constant in your SDK config, it is not read from the address bar, and it is not a secret. The client key is public; the server does not check the `Origin` header.
+
 Backend-platform apps have no bundle ID, and the ingest route skips this validation for them.
 
 Bundle IDs are **immutable after creation**. The update endpoint only accepts a `name` change. If you need to change a bundle ID, delete the app and create a new one.
@@ -101,7 +103,7 @@ A common configuration for a cross-platform mobile product:
 |---|---|---|---|
 | Acme | Acme iOS | apple | `com.example.acme` |
 | Acme | Acme Android | android | `com.example.acme` |
-| Acme | Acme Web | web | `com.example.acme` |
+| Acme | Acme Web | web | `app.example.com` |
 | Acme | Acme API | backend | -- |
 
 All four apps share the same project, so metric definitions, funnel definitions, and cross-platform analytics are unified under "Acme."

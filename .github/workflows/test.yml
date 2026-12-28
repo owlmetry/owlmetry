@@ -115,6 +115,29 @@ jobs:
             -f event_type=monorepo-updated \
             -f client_payload[sha]=${{ github.sha }}
 
+  notify-browser-sdk:
+    name: Trigger owlmetry-browser CI
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch monorepo-updated event
+        env:
+          GH_TOKEN: ${{ secrets.BROWSER_REPO_DISPATCH_TOKEN }}
+        run: |
+          # BROWSER_REPO_DISPATCH_TOKEN is a one-time human setup (fine-grained
+          # PAT with Contents:R+W on owlmetry/owlmetry-browser). Until it's set,
+          # skip cleanly rather than fail the workflow; once present this fires
+          # exactly like the swift/node/cli notifies.
+          if [ -z "$GH_TOKEN" ]; then
+            echo "BROWSER_REPO_DISPATCH_TOKEN not set — skipping browser dispatch (pending one-time setup)."
+            exit 0
+          fi
+          gh api /repos/owlmetry/owlmetry-browser/dispatches \
+            -X POST \
+            -f event_type=monorepo-updated \
+            -f client_payload[sha]=${{ github.sha }}
+
   notify-node-sdk:
     name: Trigger owlmetry-node CI
     needs: test

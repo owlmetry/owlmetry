@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import useSWR from "swr";
 import type {
@@ -403,7 +404,11 @@ export default function FeedbackPage() {
           <MessageSquare className="h-12 w-12 mx-auto text-muted-foreground/30 mb-3" />
           <p className="text-muted-foreground">No feedback yet</p>
           <p className="text-sm text-muted-foreground mt-1">
-            Feedback appears here when users submit it via the OwlFeedbackView SwiftUI component or Owl.sendFeedback.
+            Feedback appears here when users send it from your app or site with an{" "}
+            <Link href="/docs/sdks" className="underline">
+              Owlmetry SDK
+            </Link>
+            .
           </p>
         </div>
       ) : (

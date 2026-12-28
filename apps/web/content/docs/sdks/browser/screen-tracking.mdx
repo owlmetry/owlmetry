@@ -1,0 +1,80 @@
+---
+title: Screen Tracking
+description: Track page loads and route changes automatically, or name your screens yourself.
+---
+
+The SDK records each page load and each route change of a single-page app as a screen. You need no code for this. It works with every router that uses the History API or the Navigation API of the browser.
+
+## What It Emits
+
+| Event | Level | When | Attributes |
+|-------|-------|------|------------|
+| `sdk:screen_appeared` | debug | The visitor gets to a new address | `_nav_type` |
+| `sdk:screen_disappeared` | debug | The visitor leaves it, or closes the page | `_duration_ms` |
+
+- `_duration_ms` counts only the time in which the page was visible. Time in a background tab does not count.
+- `_nav_type` is `load`, `push`, `replace`, `pop`, `bfcache` (the browser restored the page from its memory), or `manual`.
+- After an opt-out and a new opt-in on the same page, the current automatic screen is recorded again, with `_nav_type` `load`.
+- A change of only the query or the fragment is not a new screen.
+- A redirect to another route within 50 milliseconds gives one screen.
+
+The name of the current screen is also set as `screen_name` on every other event, unless you pass `screenName` yourself. An uncaught error therefore shows where it happened.
+
+## Screen Names
+
+The default name is the path, for example `/pricing`. IDs, emails, and tokens are [masked](/docs/sdks/browser/privacy-compliance#masked-paths), so `/orders/9041` and `/orders/9042` are one screen, `/orders/:id`.
+
+Use `screenName` for your own names. Return `null` for an address that is no screen, and `undefined` for the default name:
+
+```typescript
+Owl.configure({
+  // ...
+  screenTrackingEnabled: {
+    screenName(url) {
+      if (url.pathname === "/") return "Home";
+      if (url.pathname.startsWith("/blog/")) return "Blog post";
+      if (url.pathname === "/auth/callback") return null;
+      return undefined;
+    },
+  },
+});
+```
+
+Your names are not masked. Do not put a query or a fragment into them, because these can hold secrets.
+
+Names are cut at 255 characters. They are a filter in the dashboard and can narrow a step of a [funnel](/docs/sdks/browser/funnels#how-it-works), so keep them stable. A screen alone is not a funnel step. Call `Owl.step()` for that.
+
+## Hash Routers
+
+A router that keeps its path in the fragment (`https://app.example.com/#/orders`) needs `trackHash`:
+
+```typescript
+Owl.configure({
+  // ...
+  screenTrackingEnabled: { trackHash: true },
+});
+```
+
+Only fragments that start with `#/` or `#!/` count. A fragment with `=` or `&` is never recorded, because it can hold the answer of a login, such as `#access_token=…`.
+
+## Manual Screens
+
+Call `Owl.screen()` when an address does not tell enough, for example for the steps of a wizard:
+
+```typescript
+Owl.screen("Checkout: Payment", { paymentMethod: "card" });
+```
+
+It ends the screen before and begins the new one, with the same two events. **The first call turns the automatic screens off for the rest of the page**, so that no screen counts twice. A site that names its screens this way must then name all of them, for example in a hook of its router.
+
+To turn the automatic screens off from the start, use `screenTrackingEnabled: false`. `Owl.screen()` still works.
+
+## Screens or Events
+
+Use screens for what the visitor sees and for how long. Use [events](/docs/sdks/browser/events) for what happens on a screen:
+
+```typescript
+Owl.info("Placed the order", { items: cart.items.length });
+```
+
+The event has the current screen already. Do not add events such as "Viewed the page", because the screen events tell this.

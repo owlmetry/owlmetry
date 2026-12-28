@@ -1,0 +1,74 @@
+---
+title: Funnels
+description: Record the steps of a funnel with Owl.step() in the Web SDK.
+---
+
+Funnels show how visitors move through a flow with several steps, and where they stop. In the SDK this is one call per step. For the concepts and the analysis modes, see [Funnels](/docs/concepts/funnels).
+
+## Tracking Steps
+
+Call `Owl.step()` when a visitor completes a step:
+
+```typescript
+Owl.step("viewed-pricing");
+Owl.step("created-account", { method: "email" });
+Owl.step("started-trial", { plan: "pro" });
+```
+
+### Method Signature
+
+```typescript
+Owl.step(stepName: string, attributes?: Record<string, unknown>): void;
+```
+
+| Parameter | Description |
+|-----------|-------------|
+| `stepName` | Must be exactly the `step_name` in the funnel definition. Cut at 255 characters. |
+| `attributes` | Additional data, for example the sign-up method. |
+
+## How It Works
+
+`Owl.step("viewed-pricing")` records an info event with the message `step:viewed-pricing`. The server compares the name with the steps of your funnel definitions.
+
+The funnel counts users. Steps before and after the login belong to one user when you call [`Owl.setUser()`](/docs/sdks/browser/identity#setting-a-user) after the login.
+
+**A funnel counts only `Owl.step()` events.** The automatic [screen events](/docs/sdks/browser/screen-tracking) are not funnel steps, so a page view that is a step needs its own `Owl.step()` call. A `screen_name` in the filter narrows a step to the `Owl.step()` calls made on that screen. For example, `{"step_name": "started-trial", "screen_name": "/pricing"}` leaves out trials that start on another page.
+
+## Example: Sign-Up Funnel
+
+| Step | Event filter | SDK call |
+|------|--------------|----------|
+| Pricing | `{"step_name": "viewed-pricing"}` | `Owl.step("viewed-pricing")` |
+| Account | `{"step_name": "created-account"}` | `Owl.step("created-account")` |
+| Trial | `{"step_name": "started-trial"}` | `Owl.step("started-trial")` |
+
+```typescript
+async function handleSignup(email: string, password: string) {
+  try {
+    const user = await createAccount(email, password);
+    Owl.setUser(user.id);
+    Owl.step("created-account", { method: "email" });
+  } catch (error) {
+    Owl.error(error, "The sign-up failed");
+  }
+}
+```
+
+Record a step when it is done, and not when a component renders. A component can render many times.
+
+## Funnel Definitions
+
+Create the definition with the CLI, the dashboard, or MCP. The SDK only records the steps.
+
+```bash
+cat > /tmp/funnel-steps.json << 'EOF'
+[
+  {"name": "Pricing", "event_filter": {"step_name": "viewed-pricing"}},
+  {"name": "Account", "event_filter": {"step_name": "created-account"}},
+  {"name": "Trial", "event_filter": {"step_name": "started-trial"}}
+]
+EOF
+
+owlmetry funnels create --project-id <id> --name "Sign-up" --slug sign-up \
+  --steps-file /tmp/funnel-steps.json --format json
+```

@@ -1,0 +1,238 @@
+---
+title: Events
+description: Log events at four levels from the browser, and capture errors and failed requests automatically.
+---
+
+Events are the core unit of data in Owlmetry. For an overview of the event model, see [Events](/docs/concepts/events).
+
+## Log Levels
+
+```typescript
+// Normal activity: user actions, feature use, successful completions
+Owl.info("Opened the price list", { plan: "pro" });
+
+// Detail for development
+Owl.debug("Read the price list from the cache", { ageSeconds: 12 });
+
+// Something unexpected that the page recovered from
+Owl.warn("The price list is old", { ageDays: 3 });
+
+// Something failed
+Owl.error("The price list is empty");
+```
+
+### Error from a Caught Value
+
+Pass the caught value to `Owl.error()`. A second argument can say what you were doing:
+
+```typescript
+try {
+  await saveDocument();
+} catch (error) {
+  Owl.error(error, "Could not save the document", { documentType: "invoice" });
+}
+```
+
+The SDK reads the value into reserved `_error_*` attributes. The server uses `_error_type` to keep different errors with the same message in separate [issues](/docs/concepts/issues).
+
+| Attribute | Description |
+|-----------|-------------|
+| `_error_type` | Name of the error, for example `TypeError`. For a thrown value that is no error, its JavaScript type. |
+| `_error_stack` | Stack of the error, up to 16000 characters. |
+| `_error_code` | The `code` of the error, when it has one. |
+| `_error_cause_<n>_type`, `_error_cause_<n>_message` | The chain of `error.cause`, up to 5 levels deep. |
+| `_error_aggregate_count`, `_error_aggregate_first_type`, `_error_aggregate_first_message` | For an `AggregateError`. |
+
+Without a message, the event has the message of the error.
+
+### URLs in Errors
+
+The URL in an error can hold a secret. The SDK therefore cleans every URL in the message, the stack, the causes, and the first error of an `AggregateError`:
+
+- The query and the user info (`user:password@`) are removed.
+- A fragment with `=` or `&` is removed, for example `#access_token=…`. The path of a hash router stays, for example `#/orders`.
+- The path stays as it is. IDs and tokens in it are not masked.
+- An address that starts with `//` is cleaned in the same way. A path that starts with `/` is cleaned only when its query has a `=`, for example `/reset?token=…`, because other texts have a slash and a question mark too. Other relative addresses, such as `reset?token=…`, stay as they are.
+
+This holds for caught values and for [automatic error capture](#automatic-error-capture). It includes the text and the file address that the browser reports for an uncaught error without an error object. Texts that you write yourself are sent as they are: messages, attributes, and the error that you pass to [`operation.fail()`](/docs/sdks/browser/metrics).
+
+## Method Signature
+
+`info`, `debug`, `warn`, and `error` with a text have the same shape. `error` with a caught value takes an optional message as its second argument.
+
+```typescript
+Owl.info(message: string, attributes?: Record<string, unknown>, options?: OwlLogOptions): void;
+Owl.error(error: unknown, message?: string, attributes?: Record<string, unknown>, options?: OwlLogOptions): void;
+```
+
+| Parameter | Description |
+|-----------|-------------|
+| `message` | What happened. Cut at 2000 characters. |
+| `attributes` | Additional data. Values of any type are sent as text and cut at 200 characters. `null` and `undefined` are left out. |
+| `options.screenName` | Name of the screen. Default: the current [screen](/docs/sdks/browser/screen-tracking). |
+| `options.attachments` | Files to upload with the event. See [File attachments](#file-attachments). |
+| `options.sourceModule` | The part of your code that logs, for example `"checkout"`. Cut at 255 characters. The SDK never derives it from a stack, because the names in a bundle change with each deploy. |
+
+An event has at most 64 attributes, including those of the SDK, and an attribute name has at most 64 characters. The SDK cuts longer names and drops attributes above the limit, because the [server rejects](/docs/api-reference/ingest#limits-for-web-apps) such events from web apps.
+
+## Automatic Error Capture
+
+The SDK reports uncaught errors and unhandled promise rejections at level `error`. The browser still prints them to its console, and your own listeners still run. The attribute `_unhandled` is `uncaught_exception` or `unhandled_rejection`.
+
+Some of them are not reported, or not as an error:
+
+- A rejection with a network error, or with an `AbortError`, has level `warn`. Both are routine in browsers, and an `error` would open an issue.
+- Errors of browser extensions and the message `ResizeObserver loop …` are dropped.
+- An error object that you already passed to `Owl.error()` is not reported again.
+- A page reports at most 30 automatic errors per minute and 200 in total.
+
+Drop more with `ignoreErrors`, or turn the capture off with `captureUnhandled: false`. The patterns are compared with the [cleaned message](#urls-in-errors), so they cannot match the query of a URL.
+
+Frameworks can catch the errors of your components before the browser sees them. See [Frameworks](/docs/sdks/browser/frameworks) for React error boundaries and the Vue error handler.
+
+### Scripts from Another Origin
+
+The browser hides the errors of a script from another origin: it reports only `Script error.`, and the SDK drops that. When you load your own scripts from a CDN, add `crossorigin` to the tag and let the CDN answer with `Access-Control-Allow-Origin`:
+
+```html
+<script src="https://cdn.example.com/app.js" crossorigin="anonymous"></script>
+```
+
+### Minified Stacks
+
+This version has no source maps. The dashboard shows the stack as the browser reports it, so frames of a minified bundle have short names. Set `appVersion` to know which build an error comes from, and keep the source maps of each version to look up a frame.
+
+`appVersion` must be orderable, for example `1.4.0` or `2026.12.28`. An [issue](/docs/concepts/issues#regression-detection) counts as regressed when its error comes back in a newer version. A Git commit hash has no order, so put it into `buildNumber`.
+
+## Network Request Tracking
+
+The SDK watches `fetch` and `XMLHttpRequest` and records one `sdk:network_request` event when a request ends. This includes synchronous `XMLHttpRequest` calls:
+
+| Request | Level | Recorded |
+|---------|-------|----------|
+| No answer, or status 400 and above | `warn` | Always |
+| Successful, 3 seconds or longer | `info` | Always. Change the time with `slowRequestMs` |
+| Aborted by the page | `debug` | Always |
+| Successful and fast | `debug` | Only with `captureSuccess: true`, up to 30 per minute |
+
+A failed request never has level `error`, so it opens no issue. Call `Owl.error()` where the failure matters to your user.
+
+| Attribute | Description |
+|-----------|-------------|
+| `_http_method` | For example `GET`. |
+| `_http_url` | Address without query, fragment, and user info. IDs, emails, and tokens in the path are [masked](/docs/sdks/browser/privacy-compliance#masked-paths). |
+| `_http_status` | Status code. Absent when there is no answer, or when the browser hides it. |
+| `_http_duration_ms` | Duration in milliseconds. |
+| `_http_response_size` | Size of the response, when it is known. |
+| `_http_error` | Why there is no answer. For `fetch`, the error, for example `TypeError: Failed to fetch`. For `XMLHttpRequest`, `NetworkError`, `TimeoutError`, or `AbortError`. |
+
+The SDK does not record its own requests. Skip others with `ignoreUrls`, or turn the tracking off:
+
+```typescript
+Owl.configure({
+  // ...
+  networkTrackingEnabled: {
+    ignoreUrls: ["https://www.google-analytics.com/", /\/heartbeat$/],
+  },
+});
+```
+
+## File Attachments
+
+Attach files to an event when only the original bytes can reproduce the problem:
+
+```typescript
+const [file] = fileInput.files!;
+try {
+  await importDrawing(file);
+} catch (error) {
+  Owl.error(error, "The import failed", { format: "dxf" }, {
+    attachments: [
+      { data: file },
+      { data: JSON.stringify(importSettings), name: "settings.json", contentType: "application/json" },
+    ],
+  });
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `data` | A `File`, `Blob`, `ArrayBuffer`, `Uint8Array`, or a text. |
+| `name` | Default: the name of the `File`, otherwise `attachment.bin`. |
+| `contentType` | Default: the type of the `File`, otherwise from the file extension. |
+
+- A file has at most 10 MiB.
+- At most 20 files and 40 MiB wait for their upload at one time, including the file that is uploaded at the moment. The SDK skips a file above that limit and still sends its event. With `debug: true`, the console tells this.
+- The page must be served over HTTPS or from `localhost`, because the browser offers the needed checksum only there.
+- Attachments need [consent](/docs/sdks/browser/privacy-compliance). While it is pending, files are skipped and do not wait for the decision. An opt-out ends the uploads that still run, also after `Owl.shutdown()`.
+- Files are in memory only. A file that is not uploaded when the page closes is lost. Its event is still sent.
+- The [quotas](/docs/concepts/attachments#quotas-and-limits) of the project and the user apply. A refused file never affects the event or your page.
+
+Uploads go to the API host. A page with a [content security policy](/docs/sdks/browser/installation#content-security-policy) needs it in `connect-src`.
+
+## Automatic Events
+
+| Event | Level | When |
+|-------|-------|------|
+| `sdk:session_started` | info | A [session](/docs/sdks/browser/identity#sessions) begins. On a page load it has `_launch_ms`. |
+| `sdk:app_foregrounded`, `sdk:app_backgrounded` | info | The visitor comes back to the page, or leaves it. |
+| `sdk:screen_appeared`, `sdk:screen_disappeared` | debug | See [Screen tracking](/docs/sdks/browser/screen-tracking). |
+| `sdk:network_request` | warn, info, debug | See [Network request tracking](#network-request-tracking). |
+| `sdk:feedback_submitted` | info | The visitor sent [feedback](/docs/sdks/browser/feedback). |
+| `sdk:questionnaire_consent_shown`, `sdk:questionnaire_started`, `sdk:questionnaire_submitted`, `sdk:questionnaire_dismissed` | info | Steps of a [questionnaire](/docs/sdks/browser/questionnaires). |
+| `sdk:questionnaire_consent_dismissed` | debug | The visitor chose "Maybe later" or "Don't ask again". |
+
+You do not need to track page loads, tab switches, or device data yourself.
+
+## Changing Events Before They Are Sent
+
+`beforeSend` gets a copy of each event. Return the event, changed or not, or `null` to drop it:
+
+```typescript
+Owl.configure({
+  // ...
+  beforeSend(event) {
+    if (event.screen_name?.startsWith("/internal")) return null;
+    event.message = event.message.replace(/\b\d{4} \d{4} \d{4} \d{4}\b/g, "<card>");
+    return event;
+  },
+});
+```
+
+The fields are those of the [ingest API](/docs/api-reference/ingest#event-fields). When the function throws or returns something that is not an event, the event is sent unchanged. **An event that comes back with an empty message or an unknown level is dropped.** To hide a message, replace it with a text such as `<redacted>`. The levels are `info`, `debug`, `warn`, and `error`.
+
+## Linking Browser and Backend Events
+
+Send `Owl.sessionId` to your backend, and its events get the same session ID:
+
+```typescript
+await fetch("/api/orders", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    ...(Owl.sessionId && { "X-Owl-Session-Id": Owl.sessionId }),
+  },
+  body: JSON.stringify(order),
+});
+```
+
+Read it for each request, because a new session can begin while the page is open. With the [Node.js SDK](/docs/sdks/node/identity#withsession), pass the header to `Owl.withSession()`. The events of both sides then appear in one session in the dashboard.
+
+When your API is on another origin, it must allow the header `X-Owl-Session-Id` in its CORS settings.
+
+## Delivery
+
+- Events are sent in batches: one second after the first event, then every 5 seconds or at 20 queued events.
+- When the page is hidden or closed, the queued events are sent with a request that outlives the page.
+- Events that could not be sent wait in `localStorage`, and the next page of the site sends them. The limit is 500 events or 400000 characters for all tabs. The server rejects events older than 30 days.
+- When the answer of the server gets lost, the SDK sends the events again. The server stores each event only once.
+- The SDK drops an event that repeats more than 10 times in 60 seconds with the same level, message, screen, and attributes.
+
+A content blocker can stop the requests. The page is not affected, but these visitors are missing in your data. For numbers that must be complete, such as payments, also log on your [backend](/docs/sdks/node).
+
+## Best Practices
+
+- **Use specific messages.** "Could not load the invoice list" is easier to find than "error".
+- **Put data into attributes, not into the message.** Attributes can be filtered, and messages with changing values are hard to group.
+- **Do not log personal data.** Leave out email addresses, passwords, and tokens.
+- **Do not log at a high rate.** Skip scroll, pointer, and render events.

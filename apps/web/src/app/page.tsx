@@ -74,7 +74,7 @@ const features = [
   {
     icon: Smartphone,
     title: "Multi-Platform SDKs",
-    description: "Drop in a Swift, Android, or Node.js SDK and start collecting data in minutes. Batching, compression, and retry happen automatically.",
+    description: "Drop in a Swift, Android, Web, or Node.js SDK and start collecting data in minutes. Batching, compression, and retry happen automatically.",
   },
   {
     icon: Shield,
@@ -710,9 +710,9 @@ export default function LandingPage() {
               "@type": "SoftwareApplication",
               name: "Owlmetry",
               applicationCategory: "DeveloperApplication",
-              operatingSystem: "iOS, iPadOS, macOS, Android, Node.js",
+              operatingSystem: "iOS, iPadOS, macOS, Android, Web, Node.js",
               description:
-                "Agent-first observability platform. Events, metrics, funnels, in-app questionnaires, error tracking, and App Store reviews — for mobile and backend apps.",
+                "Agent-first observability platform. Events, metrics, funnels, in-app questionnaires, error tracking, and App Store reviews — for mobile, web, and backend apps.",
               url: "https://owlmetry.com",
               image: "https://owlmetry.com/owl-logo.png",
               author: {
@@ -764,6 +764,7 @@ export default function LandingPage() {
                 "Per-project event, metric, and funnel retention",
                 "Swift SDK for iOS/iPadOS/macOS",
                 "Android SDK for Kotlin / Jetpack Compose",
+                "Web SDK for browsers",
                 "Node.js SDK for backends",
                 "CLI for agents and humans",
                 "Self-hosted with single PostgreSQL",
@@ -776,7 +777,7 @@ export default function LandingPage() {
               name: "Owlmetry",
               url: "https://owlmetry.com",
               description:
-                "Self-hosted observability platform for mobile and backend apps",
+                "Self-hosted observability platform for mobile, web, and backend apps",
             },
           ]),
         }}

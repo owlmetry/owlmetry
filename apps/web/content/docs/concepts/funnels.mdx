@@ -7,7 +7,8 @@ Funnels let you define an ordered sequence of steps that users should complete, 
 
 ```text title="Add funnel tracking with your coding agent"
 Add Owlmetry funnel tracking to this project.
-Load `/owlmetry-cli` plus `/owlmetry-swift`, `/owlmetry-android`, or `/owlmetry-node`
+Load `/owlmetry-cli` plus `/owlmetry-swift`, `/owlmetry-android`,
+`/owlmetry-browser`, or `/owlmetry-node`
 (install the owlmetry-skills Claude Code plugin if missing).
 
 - Identify 2-3 key user journeys worth measuring conversion on
@@ -61,9 +62,9 @@ step("viewed-pricing")    → matches event_filter { "step_name": "viewed-pricin
 step("started-trial")     → matches event_filter { "step_name": "started-trial" }
 ```
 
-The step name you pass to `step()` must match the `step_name` in the funnel definition's `event_filter`. For SDK-specific usage, see the [Swift SDK](/docs/sdks/swift/funnels) or [Node SDK](/docs/sdks/node/funnels) guides.
+The step name you pass to `step()` must match the `step_name` in the funnel definition's `event_filter`. For SDK-specific usage, see the [Swift SDK](/docs/sdks/swift/funnels), [Android SDK](/docs/sdks/android/funnels), [Web SDK](/docs/sdks/browser/funnels), or [Node SDK](/docs/sdks/node/funnels) guides.
 
-You can also define steps that match on `screen_name` instead of or in addition to `step_name`. A step filter matching `screen_name: "CheckoutScreen"` would count any event from that screen.
+You can also define steps that match on `screen_name` instead of or in addition to `step_name`. A step filter matching `screen_name: "CheckoutScreen"` counts any `step()` event from that screen. Other events, such as automatic screen views, never count as funnel steps.
 
 ## Analysis Modes
 
@@ -85,7 +86,7 @@ Closed mode answers: "How many users completed the full progression from step 1 
 
 Both modes group events by `user_id`. A "user" in funnel analytics means a distinct `user_id` value. In closed mode, the system tracks each user's earliest timestamp at each step and requires strict chronological ordering — step N must occur after step N-1.
 
-**Important:** Events with no `user_id` are excluded from funnel analytics. The Swift SDK automatically attaches an anonymous `owl_anon_*` ID to every event, so those events *do* flow into funnels. On the Node SDK you must scope an instance to a user with `Owl.withUser("…")` before emitting `step()` — global `Owl.step()` calls have no `user_id` and are excluded from funnel results. Call `Owl.setUser("real-id")` (Swift) after sign-in to claim earlier anonymous events to the real user.
+**Important:** Events with no `user_id` are excluded from funnel analytics. The Swift, Android, and Web SDKs automatically attach an anonymous `owl_anon_*` ID to every event, so those events *do* flow into funnels. On the Node SDK you must scope an instance to a user with `Owl.withUser("…")` before emitting `step()` — global `Owl.step()` calls have no `user_id` and are excluded from funnel results. Call `Owl.setUser("real-id")` (Swift, Android, and Web) after sign-in to claim earlier anonymous events to the real user.
 
 ## Analytics Results
 

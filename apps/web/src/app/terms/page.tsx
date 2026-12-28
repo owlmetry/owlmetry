@@ -4,7 +4,7 @@ import { MarketingFooter } from "@/components/marketing-footer";
 export const metadata = {
   title: "Terms of Service — Owlmetry",
   description:
-    "Terms of Service for Owlmetry, the agent-first observability platform for mobile and backend applications.",
+    "Terms of Service for Owlmetry, the agent-first observability platform for mobile, web, and backend applications.",
 };
 
 export default function TermsPage() {
@@ -34,11 +34,10 @@ export default function TermsPage() {
 
             <h2>Service Description</h2>
             <p>
-              Owlmetry is an analytics platform for mobile and backend
+              Owlmetry is an analytics platform for mobile, web, and backend
               applications. It includes a hosted service at owlmetry.com,
               self-hosted open-source software, client SDKs (Swift, Android,
-              Node.js), a
-              command-line interface (CLI), and an API. These terms govern your
+              Web, Node.js), a command-line interface (CLI), and an API. These terms govern your
               use of all Owlmetry products and services.
             </p>
 
