@@ -1,6 +1,7 @@
 import { config as dotenvConfig } from "dotenv";
 import { resolve } from "node:path";
 import { loadApnsConfig } from "./utils/apns/config.js";
+import { loadClientIpConfig } from "./utils/client-ip.js";
 
 dotenvConfig({ path: resolve(import.meta.dirname, "../../../.env") });
 
@@ -17,6 +18,14 @@ function resolveAttachmentsSigningSecret(): string {
     );
   }
   return process.env.JWT_SECRET || "dev-secret-change-me";
+}
+
+export const DEFAULT_WEB_KEY_MULTIPLIER = 10;
+
+/** Ceiling of one web client key, as a multiple of the per-key limit (100 burst, 10 per second). */
+function resolveWebKeyMultiplier(): number {
+  const value = Number(process.env.RATE_LIMIT_WEB_KEY_MULTIPLIER || DEFAULT_WEB_KEY_MULTIPLIER);
+  return Number.isNaN(value) ? DEFAULT_WEB_KEY_MULTIPLIER : Math.min(100, Math.max(1, value));
 }
 
 export const config = {
@@ -40,4 +49,6 @@ export const config = {
   attachmentsSigningSecret: resolveAttachmentsSigningSecret(),
   attachmentsInternalUri: process.env.OWLMETRY_ATTACHMENTS_INTERNAL_URI || "",
   apns: loadApnsConfig(),
+  clientIp: loadClientIpConfig(process.env),
+  rateLimitWebKeyMultiplier: resolveWebKeyMultiplier(),
 };

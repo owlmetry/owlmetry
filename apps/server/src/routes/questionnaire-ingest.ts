@@ -19,6 +19,7 @@ import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { resolveIngestCountryCode } from "../utils/event-processing.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
+import { allowIngestNotification } from "../utils/notification-throttle.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
 import type { AuthContext } from "../types.js";
@@ -578,8 +579,11 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
       // (e.g., a draft save that left submitted_at alone) does NOT trigger
       // the notification.
       const wasSubmitted = prevSubmittedAt === null && responseRow.submitted_at !== null;
+      const shouldNotify = wasSubmitted && !isDev;
 
-      if (wasSubmitted && !isDev) {
+      if (shouldNotify && appRow.platform === "web" && !allowIngestNotification(appRow.id, "questionnaire.response_new")) {
+        request.log.warn({ app_id: appRow.id, type: "questionnaire.response_new" }, "notification storm limit reached");
+      } else if (shouldNotify) {
         const summary = summarizeAnswers(schema, answersToPersist);
         resolveTeamMemberUserIds(app.db, appRow.team_id)
           .then((userIds) => {

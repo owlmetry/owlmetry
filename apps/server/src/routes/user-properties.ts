@@ -9,6 +9,7 @@ import {
 } from "@owlmetry/shared";
 import type { SetUserPropertiesRequest, SetUserPropertiesResponse } from "@owlmetry/shared";
 import { isWebClientKey, requirePermission } from "../middleware/auth.js";
+import { createRateLimit } from "../middleware/rate-limit.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
 import { resolveProjectIdFromApp } from "../utils/project.js";
@@ -24,7 +25,7 @@ function isReservedPropertyKey(key: string): boolean {
 export async function userPropertiesRoutes(app: FastifyInstance) {
   app.post<{ Body: SetUserPropertiesRequest }>(
     "/identity/properties",
-    { preHandler: [requirePermission("users:write")] },
+    { preHandler: [requirePermission("users:write"), createRateLimit("identity")] },
     async (request, reply) => {
       const auth = request.auth;
       const { user_id: incomingUserId, properties } = request.body ?? ({} as Partial<SetUserPropertiesRequest>);

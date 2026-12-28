@@ -15,6 +15,7 @@ import {
 import { ANONYMOUS_ID_PREFIX } from "@owlmetry/shared";
 import type { IdentityClaimRequest, IdentityClaimResponse } from "@owlmetry/shared";
 import { isWebClientKey, requirePermission } from "../middleware/auth.js";
+import { createRateLimit } from "../middleware/rate-limit.js";
 import { resolveProjectIdFromApp } from "../utils/project.js";
 import { mergeAnonAppUserRowIntoReal } from "../utils/claimed-identity.js";
 
@@ -33,7 +34,7 @@ class ClaimLimitError extends Error {}
 export async function identityRoutes(app: FastifyInstance) {
   app.post<{ Body: IdentityClaimRequest }>(
     "/identity/claim",
-    { preHandler: [requirePermission("events:write")] },
+    { preHandler: [requirePermission("events:write"), createRateLimit("identity")] },
     async (request, reply) => {
       const auth = request.auth;
       const { anonymous_id, user_id } = request.body ?? ({} as Partial<IdentityClaimRequest>);

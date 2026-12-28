@@ -39,6 +39,7 @@ import { notificationsRoutes } from "./routes/notifications.js";
 import { devicesRoutes } from "./routes/devices.js";
 import { mcpRoute } from "./mcp/index.js";
 import { decompressPlugin } from "./middleware/decompress.js";
+import { configureRateLimit } from "./middleware/rate-limit.js";
 import { createEmailService } from "./services/email.js";
 import { JobRunner } from "./services/job-runner.js";
 import { registerAllJobs } from "./jobs/index.js";
@@ -50,6 +51,14 @@ import { ApnsClient } from "./utils/apns/client.js";
 import type { ChannelAdapter } from "./services/notifications/types.js";
 
 const app = Fastify({ logger: true });
+
+// Rate limits
+configureRateLimit({ clientIp: config.clientIp, webKeyMultiplier: config.rateLimitWebKeyMultiplier });
+app.log.info(
+  config.clientIp.header
+    ? `client IP header: ${config.clientIp.header} (trusted peers: ${config.clientIp.trustedPeers.join(", ")})`
+    : "client IP header: not configured",
+);
 
 // Database
 const db = createDatabaseConnection(config.databaseUrl);

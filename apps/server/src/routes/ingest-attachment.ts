@@ -16,7 +16,7 @@ import type {
   AttachmentUploadResponse,
 } from "@owlmetry/shared";
 import { isWebClientKey, requirePermission } from "../middleware/auth.js";
-import { rateLimit } from "../middleware/rate-limit.js";
+import { createRateLimit, rateLimit } from "../middleware/rate-limit.js";
 import { attachmentStorage } from "../storage/index.js";
 import { config } from "../config.js";
 import { buildSignedDownloadUrl } from "../utils/attachment-signing.js";
@@ -60,7 +60,7 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
 
   app.post<{ Body: AttachmentUploadRequest }>(
     "/ingest/attachment",
-    { preHandler: [requirePermission("events:write"), rateLimit] },
+    { preHandler: [requirePermission("events:write"), createRateLimit("attachment")] },
     async (request, reply) => {
       const auth = request.auth;
       if (auth.type !== "api_key" || !auth.app_id) {
