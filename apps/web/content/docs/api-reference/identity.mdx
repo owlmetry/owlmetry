@@ -5,7 +5,7 @@ description: Identity endpoints — claim anonymous events for a known user ID, 
 
 Identity management: link anonymous events to a known user ID after authentication, attach key-value properties to users, and submit ad-network attribution tokens.
 
-All identity endpoints are rate limited, in a bucket separate from ingest. When the limit is exceeded, the server returns `429` with a `Retry-After` header. See [Rate limiting](/docs/api-reference#rate-limiting).
+Only the client keys of `web` apps are rate limited on the identity endpoints. When the limit is exceeded, the server returns `429` with a `Retry-After` header. See [Web client keys](/docs/api-reference#web-client-keys).
 
 ## POST /v1/identity/claim
 
@@ -13,7 +13,7 @@ Reassign every row keyed on an anonymous user — events, metric events, funnel 
 
 **Auth required:** Yes (client API key with `events:write` permission)
 
-**Rate limited:** Yes
+**Rate limited:** Web client keys only
 
 ### Request
 
@@ -57,6 +57,8 @@ If the same `anonymous_id` has already been claimed by the same `user_id`, the e
 
 One user can have at most 1000 claimed anonymous IDs. A claim of a further ID returns `409` and changes nothing. Repeating an earlier claim still succeeds.
 
+The client key of a `web` app can add an ID only while the user has fewer than 500. That key is public, so the other half stays reserved for the claims of your other apps.
+
 ```json
 // Limit reached (409)
 {
@@ -96,7 +98,7 @@ Set, merge, or delete user properties for a known user. Properties are stored as
 
 **Auth required:** Yes (client API key with `users:write` permission)
 
-**Rate limited:** Yes
+**Rate limited:** Web client keys only
 
 ### Request
 
@@ -149,7 +151,7 @@ Submit an ad-network attribution token for server-side resolution. The server ca
 
 **Auth required:** Yes (client API key with `users:write` permission, scoped to an app on the `apple` platform)
 
-**Rate limited:** Yes
+**Rate limited:** No
 
 Attribution is available to Apple apps only. The client key of an `android`, `web`, or `backend` app returns `403` with `{ "error": "Attribution is not available for this app platform" }`.
 

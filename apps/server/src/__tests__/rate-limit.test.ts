@@ -1,13 +1,18 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { apiKeys } from "@owlmetry/db";
 import type { ApiKeyType, AppPlatform } from "@owlmetry/shared";
+import { inArray } from "drizzle-orm";
 import {
   buildApp,
   truncateAll,
   seedTestData,
   TEST_CLIENT_KEY,
   TEST_WEB_CLIENT_KEY,
+  TEST_ANDROID_CLIENT_KEY,
+  TEST_BACKEND_CLIENT_KEY,
   TEST_AGENT_KEY,
+  TEST_IMPORT_KEY,
   TEST_BUNDLE_ID,
   TEST_WEB_BUNDLE_ID,
   TEST_SESSION_ID,
@@ -38,7 +43,8 @@ interface Caller {
   peer?: string;
 }
 
-const configure = (clientIp = NO_CLIENT_IP, webKeyMultiplier = 10) => configureRateLimit({ clientIp, webKeyMultiplier });
+const configure = (clientIp = NO_CLIENT_IP, rateLimitWebKeyMultiplier = 10) =>
+  configureRateLimit({ clientIp, rateLimitWebKeyMultiplier });
 
 beforeEach(() => {
   resetRateLimitBuckets();
@@ -68,21 +74,21 @@ describe("planRateLimit", () => {
     ["agent", null],
     ["import", "apple"],
     ["import", "web"],
-  ])("a non-web key (%s, %s) keeps the bucket key:<id>, 100 / 10 per second, at cost 1", (keyType, platform) => {
+  ])("a non-web key (%s, %s) keeps the bucket key:<id>, 100 / 10 per second, at cost 1, and no identity limit", (keyType, platform) => {
     configure(CF_CLIENT_IP);
     for (const scope of SCOPES) {
       expect(plan(scope, keyType, platform)).toEqual({
         per_ip: false,
-        charges: [{ bucket: scope === "identity" ? "key:k1:identity" : "key:k1", limit: standard, cost: 1 }],
+        charges: scope === "identity" ? [] : [{ bucket: "key:k1", limit: standard, cost: 1 }],
       });
     }
   });
 
-  it("a user keeps the bucket user:<id> in every scope", () => {
+  it("a user keeps the bucket user:<id>, and has no identity limit", () => {
     for (const scope of SCOPES) {
       expect(planRateLimit({ auth: { type: "user", user_id: "u1" } } as unknown as FastifyRequest, scope)).toEqual({
         per_ip: false,
-        charges: [{ bucket: "user:u1", limit: standard, cost: 1 }],
+        charges: scope === "identity" ? [] : [{ bucket: "user:u1", limit: standard, cost: 1 }],
       });
     }
   });
@@ -190,6 +196,7 @@ describe("rate-limited routes", () => {
     );
   // The empty bodies get 400 from the route, after the limiter.
   const claim = (caller?: Caller) => post("/v1/identity/claim", {}, caller);
+  const setProperties = (caller?: Caller) => post("/v1/identity/properties", {}, caller);
   const reserve = (caller?: Caller) => post("/v1/ingest/attachment", {}, caller);
 
   /** Sends `count` requests and expects that the limiter lets all of them pass. */
@@ -235,11 +242,14 @@ describe("rate-limited routes", () => {
       expectLimited(await post("/v1/questionnaires/dismiss", {}, apple), "key");
     });
 
-    it("the identity limit does not consume ingest tokens", async () => {
-      await expectPass(100, () => claim(apple));
-      expectLimited(await claim(apple), "key", 1);
+    it("identity calls take no ingest tokens, and pass when the ingest bucket is empty", async () => {
+      await expectPass(101, () => claim(apple));
+      await expectPass(101, () => setProperties(apple));
       await expectPass(100, () => cheapIngest(apple));
       expectLimited(await cheapIngest(apple), "key", 1);
+      await expectPass(1, () => claim(apple));
+      await expectPass(1, () => setProperties(apple));
+      await expectPass(1, () => post("/v1/identity/attribution/apple-search-ads", {}, apple));
     });
 
     it("an agent key keeps its limit on read routes", async () => {
@@ -251,10 +261,39 @@ describe("rate-limited routes", () => {
     });
   });
 
-  it.each(["claim", "properties", "attribution/apple-search-ads"])("POST /v1/identity/%s is rate limited", async (path) => {
-    const send = () => post(`/v1/identity/${path}`, {}, { key: TEST_CLIENT_KEY });
-    await expectPass(100, send);
-    expectLimited(await send(), "key", 1);
+  describe("identity routes never limit a key that is not a web client key", () => {
+    beforeAll(async () => {
+      // The seeded keys lack permissions that would stop the request before the limiter.
+      await app.db
+        .update(apiKeys)
+        .set({ permissions: ["events:read", "events:write", "users:write"] })
+        .where(inArray(apiKeys.secret, [TEST_ANDROID_CLIENT_KEY, TEST_BACKEND_CLIENT_KEY, TEST_AGENT_KEY]));
+    });
+
+    it.each([
+      ["claim", "apple", TEST_CLIENT_KEY],
+      ["claim", "android", TEST_ANDROID_CLIENT_KEY],
+      ["claim", "backend", TEST_BACKEND_CLIENT_KEY],
+      ["claim", "agent", TEST_AGENT_KEY],
+      ["claim", "import", TEST_IMPORT_KEY],
+      ["properties", "apple", TEST_CLIENT_KEY],
+      ["properties", "android", TEST_ANDROID_CLIENT_KEY],
+      ["properties", "backend", TEST_BACKEND_CLIENT_KEY],
+      ["properties", "agent", TEST_AGENT_KEY],
+      ["properties", "import", TEST_IMPORT_KEY],
+      ["attribution/apple-search-ads", "apple", TEST_CLIENT_KEY],
+    ])("POST /v1/identity/%s with the %s key", async (path, _name, key) => {
+      configure(CF_CLIENT_IP);
+      const statuses = new Set<number>();
+      await expectPass(150, async () => {
+        const res = await post(`/v1/identity/${path}`, {}, { key, ip: IP_A });
+        statuses.add(res.statusCode);
+        expect(res.headers).not.toHaveProperty("x-ratelimit-scope");
+        return res;
+      });
+      // 400 comes from the route: no request stopped at the permission check.
+      expect([...statuses]).toEqual([400]);
+    });
   });
 
   describe("web client key without a client IP", () => {
@@ -278,6 +317,14 @@ describe("rate-limited routes", () => {
       expectLimited(await cheapIngest(), "key", 1);
       vi.advanceTimersByTime(1000);
       await expectPass(10, () => cheapIngest());
+      expectLimited(await cheapIngest(), "key", 1);
+    });
+
+    it("rejects a batch that costs more than the tokens left, without taking them", async () => {
+      configure(NO_CLIENT_IP, 1);
+      await expectPass(97, () => cheapIngest());
+      expectLimited(await cheapIngest({}, 100), "key", 1);
+      await expectPass(3, () => cheapIngest());
       expectLimited(await cheapIngest(), "key", 1);
     });
 
@@ -357,11 +404,22 @@ describe("rate-limited routes", () => {
       expectLimited(await feedback({ ip: spreadIp(30) }), "key+ip", 5);
     });
 
-    it("identity per-key ceiling holds across many IPs", async () => {
-      await expectPass(30, () => claim({ ip: IP_A }));
+    it.each([
+      ["claim", claim],
+      ["properties", setProperties],
+    ])("identity/%s: the per-IP limit and the per-key ceiling hold, apart from ingest", async (_path, send) => {
+      await expectPass(30, () => send({ ip: IP_A }));
+      expectLimited(await send({ ip: IP_A }), "key+ip", 1);
+      await expectPass(170, (i) => send({ ip: spreadIp(i) }));
+      expectLimited(await send({ ip: IP_B }), "key+ip", 1);
+      expect((await ingest({ ip: IP_A })).statusCode).toBe(200);
+    });
+
+    it("claim and properties share the identity buckets", async () => {
+      await expectPass(15, () => claim({ ip: IP_A }));
+      await expectPass(15, () => setProperties({ ip: IP_A }));
       expectLimited(await claim({ ip: IP_A }), "key+ip", 1);
-      await expectPass(170, (i) => claim({ ip: spreadIp(i) }));
-      expectLimited(await claim({ ip: IP_B }), "key+ip", 1);
+      expectLimited(await setProperties({ ip: IP_A }), "key+ip", 1);
     });
 
     it("the bucket cap falls back to the per-key buckets", { timeout: 60_000 }, async () => {
@@ -384,7 +442,7 @@ describe("rate-limited routes", () => {
   });
 });
 
-describe("RATE_LIMIT_WEB_KEY_MULTIPLIER", () => {
+describe("rate-limit settings from the environment", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();
@@ -397,10 +455,33 @@ describe("RATE_LIMIT_WEB_KEY_MULTIPLIER", () => {
     ["-3", 1],
     ["5000", 100],
     ["many", 10],
-  ])("'%s' -> %d", async (value, expected) => {
+  ])("RATE_LIMIT_WEB_KEY_MULTIPLIER '%s' -> %d", async (value, expected) => {
     vi.stubEnv("RATE_LIMIT_WEB_KEY_MULTIPLIER", value);
     vi.resetModules();
     const { config } = await import("../config.js");
     expect(config.rateLimitWebKeyMultiplier).toBe(expected);
+  });
+
+  it("the client IP header, the trusted peers and the multiplier reach the limiter", async () => {
+    vi.stubEnv("CLIENT_IP_HEADER", "X-Real-IP");
+    vi.stubEnv("TRUSTED_PROXY_PEERS", "192.0.2.10");
+    vi.stubEnv("RATE_LIMIT_WEB_KEY_MULTIPLIER", "25");
+    vi.resetModules();
+    const { config } = await import("../config.js");
+    // The same call as in index.ts.
+    configureRateLimit(config);
+
+    const plan = (remoteAddress: string) =>
+      planRateLimit(
+        {
+          auth: { type: "api_key", key_id: "k1", key_type: "client", app_platform: "web" },
+          headers: { "x-real-ip": IP_A },
+          socket: { remoteAddress },
+        } as unknown as FastifyRequest,
+        "default",
+      );
+    const general = { bucket: "webkey:k1", limit: { capacity: 2500, refill_tokens: 250 } };
+    expect(plan("192.0.2.10")).toMatchObject({ per_ip: true, charges: [{ bucket: `webip:k1:${IP_A}` }, general] });
+    expect(plan("127.0.0.1")).toMatchObject({ per_ip: false, charges: [general] });
   });
 });
