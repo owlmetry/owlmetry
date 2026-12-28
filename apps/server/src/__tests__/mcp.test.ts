@@ -302,6 +302,8 @@ describe("MCP endpoint", () => {
       expect(contents[0].text).toContain("Owlmetry");
       expect(contents[0].text).toContain("Resource Hierarchy");
       expect(contents[0].text).toContain("SDK Integration Guides");
+      // Agents have no tool to rotate a client key, so the guide must send them to a human.
+      expect(contents[0].text).toContain("You cannot do this with an agent key");
     });
   });
 

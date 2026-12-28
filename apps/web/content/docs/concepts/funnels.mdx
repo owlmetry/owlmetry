@@ -64,7 +64,7 @@ step("started-trial")     → matches event_filter { "step_name": "started-trial
 
 The step name you pass to `step()` must match the `step_name` in the funnel definition's `event_filter`. For SDK-specific usage, see the [Swift SDK](/docs/sdks/swift/funnels), [Android SDK](/docs/sdks/android/funnels), [Web SDK](/docs/sdks/browser/funnels), or [Node SDK](/docs/sdks/node/funnels) guides.
 
-You can also define steps that match on `screen_name` instead of or in addition to `step_name`. A step filter matching `screen_name: "CheckoutScreen"` would count any event from that screen.
+You can also define steps that match on `screen_name` instead of or in addition to `step_name`. A step filter matching `screen_name: "CheckoutScreen"` counts any `step()` event from that screen. Other events, such as automatic screen views, never count as funnel steps.
 
 ## Analysis Modes
 

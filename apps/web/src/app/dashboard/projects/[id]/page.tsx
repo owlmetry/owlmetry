@@ -41,6 +41,18 @@ const PLATFORM_OPTIONS = [
   { value: "backend", label: "☁️ Backend", namePlaceholder: "My Backend" },
 ];
 
+// A bundle ID cannot change after creation, and older web apps have reverse-DNS
+// ones such as com.example.webapp. "Bundle ID" is true for every value, so doubtful
+// ones get it. "app." and "dev." are missing on purpose: real hostnames start with them.
+const REVERSE_DNS_PREFIX = /^(com|org|net|edu|gov|io|co)\./i;
+const HOSTNAME = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/i;
+
+function bundleIdLabel({ platform, bundle_id }: Pick<AppResponse, "platform" | "bundle_id">) {
+  const isSiteHostname =
+    platform === "web" && !!bundle_id && HOSTNAME.test(bundle_id) && !REVERSE_DNS_PREFIX.test(bundle_id);
+  return isSiteHostname ? "Site hostname" : "Bundle ID";
+}
+
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const pathname = usePathname();
@@ -639,9 +651,7 @@ function AppCard({ app, projectColor, onChanged }: { app: AppResponse; projectCo
         </div>
         {app.bundle_id && (
           <div className="flex justify-between">
-            <span className="text-muted-foreground">
-              {app.platform === "web" ? "Site hostname" : "Bundle ID"}
-            </span>
+            <span className="text-muted-foreground">{bundleIdLabel(app)}</span>
             <span className="font-mono text-xs">{app.bundle_id}</span>
           </div>
         )}

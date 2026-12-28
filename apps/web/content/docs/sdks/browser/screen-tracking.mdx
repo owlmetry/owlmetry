@@ -41,7 +41,7 @@ Owl.configure({
 
 Your names are not masked. Do not put a query or a fragment into them, because these can hold secrets.
 
-Names are cut at 255 characters. They are a filter in the dashboard and can be a step of a [funnel](/docs/sdks/browser/funnels), so keep them stable.
+Names are cut at 255 characters. They are a filter in the dashboard and can narrow a step of a [funnel](/docs/sdks/browser/funnels#how-it-works), so keep them stable. A screen alone is not a funnel step. Call `Owl.step()` for that.
 
 ## Hash Routers
 

@@ -56,9 +56,11 @@ The state at the start is the first of these that exists:
 | `Owl.optOut({ clearIdentity: false })` | The same, but the anonymous ID, the user, and the session stay for a later opt-in. |
 | `Owl.consent` | The current state. |
 
-A decision applies in all open tabs of the site at once.
+The SDK stores the decision in `localStorage`, and it applies in all open tabs of the site at once.
 
-A site without a banner can offer a switch in its privacy settings. The SDK then keeps the decision itself:
+**With `persistence: "memory"`, the SDK stores no decision.** The same is true when the browser blocks storage. An opt-out then ends with the page, and the next page load records again. Save the choice yourself, for example in the account settings or in your own cookie, and pass it on every `configure()`: `consent: savedChoice ?? "granted"`.
+
+A site without a banner can offer a switch in its privacy settings. With the default `persistence: "localStorage"`, the SDK keeps the decision until the browser deletes its storage:
 
 ```typescript
 document.querySelector("#analytics-switch")!.addEventListener("change", (event) => {
@@ -139,7 +141,10 @@ Everyone who opens your site can read the client key, the bundle ID, and the end
 Somebody with the client key of a web app can:
 
 - Send events as any user ID, and link an anonymous ID to any user ID. This is true for every client SDK. **Use user IDs that nobody can guess**, and not email addresses.
-- For a user ID that they know, read the unfinished [questionnaire draft](/docs/concepts/questionnaires#drafts-across-apps) that this user saved in the same web app, and learn whether the user answered or dismissed a questionnaire.
+- Send feedback and questionnaire answers as any user ID.
+- For a user ID that they know, set, change, or delete every [user property](/docs/concepts/user-properties) that is not reserved. This includes values that your backend or another app wrote, such as `plan` or `role`. **Do not use these properties to decide what a user may do.**
+- For a user ID that they know, read, change, or submit the unfinished [questionnaire draft](/docs/concepts/questionnaires#drafts-across-apps) that this user saved in the same web app, and learn whether the user answered or dismissed a questionnaire.
+- For a user ID that they know, dismiss all questionnaires of the project.
 
 They cannot:
 

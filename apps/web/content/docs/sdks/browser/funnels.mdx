@@ -32,7 +32,7 @@ Owl.step(stepName: string, attributes?: Record<string, unknown>): void;
 
 The funnel counts users. Steps before and after the login belong to one user when you call [`Owl.setUser()`](/docs/sdks/browser/identity#setting-a-user) after the login.
 
-A funnel can also use screens. A step with the filter `{"screen_name": "/pricing"}` counts visitors who saw that [screen](/docs/sdks/browser/screen-tracking), without a call in your code.
+**A funnel counts only `Owl.step()` events.** The automatic [screen events](/docs/sdks/browser/screen-tracking) are not funnel steps, so a page view that is a step needs its own `Owl.step()` call. A `screen_name` in the filter narrows a step to the `Owl.step()` calls made on that screen. For example, `{"step_name": "started-trial", "screen_name": "/pricing"}` leaves out trials that start on another page.
 
 ## Example: Sign-Up Funnel
 

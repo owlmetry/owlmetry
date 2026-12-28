@@ -187,7 +187,7 @@ Owl.configure({
 });
 ```
 
-The fields are those of the [ingest API](/docs/api-reference/ingest#event-fields). When the function throws or returns something else, the event is sent unchanged.
+The fields are those of the [ingest API](/docs/api-reference/ingest#event-fields). When the function throws or returns something that is not an event, the event is sent unchanged. **An event that comes back with an empty message or an unknown level is dropped.** To hide a message, replace it with a text such as `<redacted>`. The levels are `info`, `debug`, `warn`, and `error`.
 
 ## Linking Browser and Backend Events
 

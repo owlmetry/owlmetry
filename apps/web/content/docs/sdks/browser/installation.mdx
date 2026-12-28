@@ -54,10 +54,11 @@ The stub knows only the calls that return nothing. Use `startOperation()`, `flus
 With an `integrity` attribute, the browser runs the file only when its content is the one you checked. The [release notes](https://github.com/owlmetry/owlmetry-browser/releases) list the hash of each release. You can also compute it for the version and the file that you load:
 
 ```bash
-curl -s https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js | openssl dgst -sha384 -binary | openssl base64 -A
+curl -fsSL "https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js" -o /tmp/owlmetry.iife.js \
+  && openssl dgst -sha384 -binary /tmp/owlmetry.iife.js | openssl base64 -A
 ```
 
-Put `sha384-` in front of the result and use it as the value of the `integrity` attribute of the second script tag. Update it with each new version.
+When the download fails, the command shows an error and no hash. Put `sha384-` in front of the result and use it as the value of the `integrity` attribute of the second script tag. Update it with each new version.
 
 ## The Ingest Host
 
@@ -75,10 +76,15 @@ A page with a content security policy needs both hosts in `connect-src`:
 connect-src https://ingest.owlmetry.com https://api.owlmetry.com
 ```
 
-For the script tag, also allow the file and the two inline scripts:
+The script tag also needs `script-src` to allow the file and the two inline scripts. Use the row that matches your policy:
 
-- Add `https://unpkg.com` to `script-src`, or host the file yourself.
-- With a nonce-based policy, put the nonce on each `<script>` tag.
+| Your `script-src` | What to do |
+|-------------------|------------|
+| Has a nonce | Put the nonce on all three `<script>` tags. Add no host. |
+| Has no nonce and no `'unsafe-inline'` | Add the exact URL of the file, `https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js`, or serve a copy from your own site. Allow the two inline scripts by their hashes, or move them to files of your site. |
+| Has `'unsafe-inline'` | Add only the exact URL of the file. A nonce or a hash turns `'unsafe-inline'` off for your other scripts. |
+
+**Do not add the bare host `https://unpkg.com`.** It serves every public npm package, so it also allows the scripts of an attacker. Use the full version in the tag and in the policy, and change both with each update. When you load `owlmetry.full.iife.js`, allow that file instead.
 
 The SDK uses no `eval` and writes no HTML. Its UI needs no `style-src` rule in current browsers. For Safari before 16.4 and Firefox before 101, pass your nonce to the UI functions as `styleNonce`.
 
