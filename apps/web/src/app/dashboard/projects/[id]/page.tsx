@@ -35,10 +35,10 @@ const DEFAULT_RETENTION_DAYS_METRICS = 365;
 const DEFAULT_RETENTION_DAYS_FUNNELS = 365;
 
 const PLATFORM_OPTIONS = [
-  { value: "apple", label: "🍎 Apple" },
-  { value: "android", label: "🤖 Android" },
-  { value: "web", label: "🌐 Web" },
-  { value: "backend", label: "☁️ Backend" },
+  { value: "apple", label: "🍎 Apple", namePlaceholder: "My iOS App" },
+  { value: "android", label: "🤖 Android", namePlaceholder: "My Android App" },
+  { value: "web", label: "🌐 Web", namePlaceholder: "My Web App" },
+  { value: "backend", label: "☁️ Backend", namePlaceholder: "My Backend" },
 ];
 
 export default function ProjectDetailPage() {
@@ -69,7 +69,7 @@ export default function ProjectDetailPage() {
   const [appBundleId, setAppBundleId] = useState("");
   const [appError, setAppError] = useState("");
   const [appLoading, setAppLoading] = useState(false);
-  const [newClientSecret, setNewClientSecret] = useState<string | null>(null);
+  const [createdApp, setCreatedApp] = useState<AppResponse | null>(null);
 
   // Delete
   const [deleting, setDeleting] = useState(false);
@@ -117,10 +117,10 @@ export default function ProjectDetailPage() {
       const res = await api.post<{ app: AppResponse }>("/v1/apps", {
         name: appName,
         platform: appPlatform,
-        ...(appPlatform !== "backend" ? { bundle_id: appBundleId } : {}),
+        ...(appPlatform !== "backend" ? { bundle_id: appBundleId.trim() } : {}),
         project_id: id,
       });
-      setNewClientSecret(res.app.client_secret);
+      setCreatedApp(res.app);
       setAppName("");
       setAppBundleId("");
       setAppPlatform("apple");
@@ -202,17 +202,28 @@ export default function ProjectDetailPage() {
       <RetentionSettings project={project} onSaved={mutate} />
       <IssueAlertSettings project={project} onSaved={mutate} />
 
-      {newClientSecret && (
+      {createdApp?.client_secret && (
         <Card className="border-primary">
-          <CardContent className="flex items-center gap-3 pt-6">
-            <p className="text-sm">
-              <span className="font-medium">New app client secret:</span>{" "}
-              <code className="bg-muted px-1.5 py-0.5 text-xs">{newClientSecret}</code>
-            </p>
-            <CopyButton text={newClientSecret} />
-            <Button variant="ghost" size="sm" onClick={() => setNewClientSecret(null)}>
-              Dismiss
-            </Button>
+          <CardContent className="space-y-2 pt-6">
+            <div className="flex items-center gap-3">
+              <p className="text-sm">
+                <span className="font-medium">New app client secret:</span>{" "}
+                <code className="bg-muted px-1.5 py-0.5 text-xs">{createdApp.client_secret}</code>
+              </p>
+              <CopyButton text={createdApp.client_secret} />
+              <Button variant="ghost" size="sm" onClick={() => setCreatedApp(null)}>
+                Dismiss
+              </Button>
+            </div>
+            {createdApp.platform === "web" && (
+              <p className="text-sm text-muted-foreground">
+                Next step:{" "}
+                <Link href="/docs/sdks/browser/installation" className="underline">
+                  install the Web SDK
+                </Link>{" "}
+                on your site.
+              </p>
+            )}
           </CardContent>
         </Card>
       )}
@@ -238,7 +249,7 @@ export default function ProjectDetailPage() {
                 <Label htmlFor="app-name">Name</Label>
                 <Input
                   id="app-name"
-                  placeholder="My iOS App"
+                  placeholder={PLATFORM_OPTIONS.find((p) => p.value === appPlatform)?.namePlaceholder}
                   value={appName}
                   onChange={(e) => setAppName(e.target.value)}
                   required
@@ -260,14 +271,23 @@ export default function ProjectDetailPage() {
               </div>
               {appPlatform !== "backend" && (
                 <div className="space-y-2">
-                  <Label htmlFor="app-bundle-id">Bundle ID</Label>
+                  <Label htmlFor="app-bundle-id">
+                    {appPlatform === "web" ? "Bundle ID (site hostname)" : "Bundle ID"}
+                  </Label>
                   <Input
                     id="app-bundle-id"
-                    placeholder="com.example.myapp"
+                    placeholder={appPlatform === "web" ? "app.example.com" : "com.example.myapp"}
                     value={appBundleId}
                     onChange={(e) => setAppBundleId(e.target.value)}
+                    aria-describedby={appPlatform === "web" ? "app-bundle-id-help" : undefined}
                     required
                   />
+                  {appPlatform === "web" && (
+                    <p id="app-bundle-id-help" className="text-xs text-muted-foreground">
+                      Use the same value as <code>bundleId</code> in <code>Owl.configure()</code>. It must
+                      match exactly and cannot be changed later.
+                    </p>
+                  )}
                 </div>
               )}
               {appError && <p className="text-sm text-destructive">{appError}</p>}
@@ -619,7 +639,9 @@ function AppCard({ app, projectColor, onChanged }: { app: AppResponse; projectCo
         </div>
         {app.bundle_id && (
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Bundle ID</span>
+            <span className="text-muted-foreground">
+              {app.platform === "web" ? "Site hostname" : "Bundle ID"}
+            </span>
             <span className="font-mono text-xs">{app.bundle_id}</span>
           </div>
         )}

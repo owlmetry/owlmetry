@@ -465,6 +465,22 @@ describe("MCP endpoint", () => {
       expect(parsed.bundle_id).toBeNull();
     });
 
+    it("create-app accepts platform web", async () => {
+      const { key } = await createFullAgentKey();
+      const args = { name: "MCP Web App", platform: "web", project_id: testData.projectId };
+
+      const { isError: isRejected } = parseToolResult(await callTool(key, "create-app", args));
+      expect(isRejected).toBe(true); // a web app needs a bundle_id, unlike a backend app
+
+      const { parsed, isError } = parseToolResult(
+        await callTool(key, "create-app", { ...args, bundle_id: "app.example.com" }),
+      );
+      expect(isError).toBe(false);
+      expect(parsed.platform).toBe("web");
+      expect(parsed.bundle_id).toBe("app.example.com");
+      expect(parsed.client_secret).toMatch(/^owl_client_/);
+    });
+
     it("list-apps returns seeded apps", async () => {
       const { parsed } = parseToolResult(await callTool(TEST_AGENT_KEY, "list-apps"));
       expect(parsed.apps.length).toBeGreaterThanOrEqual(3); // ios, backend, android from seed

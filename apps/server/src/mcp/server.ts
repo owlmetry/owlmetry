@@ -24,7 +24,7 @@ import { registerStatsTools } from "./tools/stats.js";
 // connected, so it's the primary discovery surface for the feature set.
 // Keep it terse and feature-comprehensive; deep concepts live in
 // `owlmetry://guide`.
-const SERVER_INSTRUCTIONS = `Owlmetry — self-hosted analytics for mobile and backend apps. Use these tools to manage projects/apps, query analytics, and triage user-facing surfaces.
+const SERVER_INSTRUCTIONS = `Owlmetry — self-hosted analytics for mobile, web, and backend apps. Use these tools to manage projects/apps, query analytics, and triage user-facing surfaces.
 
 Capabilities:
 - Projects & apps — create/update/delete, manage API keys (client/agent/import), team-scoped ownership

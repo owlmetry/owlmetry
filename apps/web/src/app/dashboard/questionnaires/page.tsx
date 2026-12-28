@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import type { ProjectResponse, QuestionnaireSchema } from "@owlmetry/shared";
@@ -164,8 +165,11 @@ export default function QuestionnairesPage() {
                 {hideInactive
                   ? "No active questionnaires. Toggle \"Hide inactive\" off to see paused ones."
                   : <>
-                      No questionnaires yet. Create one above and reference it from your SDK code with{" "}
-                      <code className="text-foreground">.owlQuestionnaire(slug:&hellip;)</code>.
+                      No questionnaires yet. Create one above and show it by its slug with an{" "}
+                      <Link href="/docs/sdks" className="underline">
+                        Owlmetry SDK
+                      </Link>
+                      .
                     </>}
               </p>
             </CardContent>
@@ -267,8 +271,7 @@ function CreateQuestionnaireDialog({
         <DialogHeader>
           <DialogTitle>Create questionnaire</DialogTitle>
           <DialogDescription>
-            Slug is immutable after creation — the SDK references it directly via{" "}
-            <code>.owlQuestionnaire(slug: &quot;&hellip;&quot;)</code>.
+            Slug is immutable after creation — the SDK code in your app or site references it directly.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
