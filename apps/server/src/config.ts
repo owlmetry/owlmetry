@@ -1,5 +1,6 @@
 import { config as dotenvConfig } from "dotenv";
 import { resolve } from "node:path";
+import { normalizeCorsOrigins } from "./cors-policy.js";
 import { loadApnsConfig } from "./utils/apns/config.js";
 import { loadClientIpConfig } from "./utils/client-ip.js";
 
@@ -34,7 +35,8 @@ export const config = {
   databaseUrl:
     process.env.DATABASE_URL || "postgresql://localhost:5432/owlmetry",
   jwtSecret: process.env.JWT_SECRET || "dev-secret-change-me",
-  corsOrigins: process.env.CORS_ORIGINS?.split(",") || ["http://localhost:3000"],
+  corsOrigins: normalizeCorsOrigins(process.env.CORS_ORIGINS),
+  browserSdkCors: process.env.BROWSER_SDK_CORS_ENABLED !== "false",
   maxDatabaseSizeGb: Number(process.env.MAX_DATABASE_SIZE_GB || 0),
   cookieSecure: isProduction,
   cookieDomain: process.env.COOKIE_DOMAIN || undefined,

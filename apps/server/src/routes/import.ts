@@ -131,7 +131,7 @@ export async function importRoutes(app: FastifyInstance) {
       const updateRows: Array<typeof events.$inferInsert> = [];
       for (const { event: e } of validated) {
         const row = buildEventRow(e, app_id, auth.key_id);
-        if (e.client_event_id && existingIds.has(e.client_event_id)) {
+        if (row.client_event_id && existingIds.has(row.client_event_id)) {
           updateRows.push(row);
         } else {
           newRows.push(row);

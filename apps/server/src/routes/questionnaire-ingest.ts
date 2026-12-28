@@ -18,14 +18,13 @@ import type {
 } from "@owlmetry/shared";
 import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
-import { resolveIngestCountryCode } from "../utils/event-processing.js";
+import { cleanText, resolveIngestCountryCode, UUID_REGEX } from "../utils/event-processing.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
 import { allowIngestNotification } from "../utils/notification-throttle.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
 import type { AuthContext } from "../types.js";
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { MAX_USER_ID_LENGTH } from "./identity.js";
 
 function trimOrNull(value: string | null | undefined, max: number): string | null {
   if (value == null) return null;
@@ -33,6 +32,20 @@ function trimOrNull(value: string | null | undefined, max: number): string | nul
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
   return trimmed.slice(0, max);
+}
+
+/**
+ * Decodes the X-Owl-User-Id header. The browser SDK sends the user id there and
+ * not in the URL, because ids are often emails and URLs reach logs. The id is
+ * cleaned as on ingest, so it matches the stored one. Returns null when it is invalid.
+ */
+function decodeUserIdHeader(header: string): string | null {
+  try {
+    const userId = cleanText(decodeURIComponent(header));
+    return userId.length <= MAX_USER_ID_LENGTH ? userId : null;
+  } catch {
+    return null;
+  }
 }
 
 async function isUserGloballyDismissed(
@@ -159,7 +172,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "App associated with this API key no longer exists" });
       }
 
-      const { bundle_id, user_id } = request.query;
+      const { bundle_id } = request.query;
       // ?force=true bypasses the soft-eligibility gates (globally_dismissed,
       // already_responded) so a developer can preview the questionnaire UI
       // without resetting state. `inactive` is still enforced — there's no
@@ -169,6 +182,12 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         if (!bundle_id || bundle_id !== appRow.bundle_id) {
           return reply.code(403).send({ error: "bundle_id does not match the app" });
         }
+      }
+
+      const userIdHeader = request.headers["x-owl-user-id"];
+      const user_id = typeof userIdHeader === "string" ? decodeUserIdHeader(userIdHeader) : request.query.user_id;
+      if (user_id === null) {
+        return reply.code(400).send({ error: "invalid user id" });
       }
 
       const [qRow] = await app.db
@@ -271,9 +290,9 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
   // slug, user); `submitted_at` distinguishes them. Each Next tap in the SDK
   // calls this endpoint with the full accumulated answer set and is_complete
   // = false; the final Submit tap calls with is_complete = true. Answers
-  // merge per key (incoming overwrites existing for the same question id);
-  // submitted_at flips null → non-null exactly once, and the team
-  // notification fires only on that flip.
+  // merge per key (incoming overwrites existing for the same question id, and
+  // null removes the stored answer); submitted_at flips null → non-null
+  // exactly once, and the team notification fires only on that flip.
   app.post<{ Params: { slug: string }; Body: IngestQuestionnaireSubmitRequest }>(
     "/questionnaires/:slug/responses",
     { preHandler: [requirePermission("events:write"), rateLimit] },
@@ -430,6 +449,13 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         ? { ...existing.answers, ...incomingResult.value }
         : incomingResult.value;
 
+      // null removes the stored draft answer. validateAnswers skips a null, so
+      // without this the old value would survive the merge.
+      const removedKeys = Object.entries(body.answers)
+        .filter(([, value]) => (value as unknown) === null)
+        .map(([key]) => key);
+      for (const key of removedKeys) delete mergedAnswers[key];
+
       // Completion-only: prune answers whose question id is no longer in
       // the current schema (an editor may have removed a question between
       // draft-save and submit), then re-validate the *merged* set against
@@ -560,7 +586,10 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             targetWhere: sql`${questionnaireResponses.deleted_at} IS NULL AND ${questionnaireResponses.user_id} IS NOT NULL`,
             set: {
               app_id: responseAppIdAfterSave(appRow.id),
-              answers: sql`${questionnaireResponses.answers} || excluded.answers`,
+              answers: removedKeys.reduce(
+                (merged, key) => sql`${merged} - ${key}::text`,
+                sql`(${questionnaireResponses.answers} || excluded.answers)`,
+              ),
               submitted_at: sql`CASE WHEN ${questionnaireResponses.submitted_at} IS NULL AND excluded.submitted_at IS NOT NULL THEN excluded.submitted_at ELSE ${questionnaireResponses.submitted_at} END`,
               status: sql`CASE WHEN ${questionnaireResponses.submitted_at} IS NULL AND excluded.submitted_at IS NOT NULL THEN excluded.status ELSE ${questionnaireResponses.status} END`,
               schema_snapshot: sql`CASE WHEN ${questionnaireResponses.submitted_at} IS NULL AND excluded.submitted_at IS NOT NULL THEN excluded.schema_snapshot ELSE ${questionnaireResponses.schema_snapshot} END`,

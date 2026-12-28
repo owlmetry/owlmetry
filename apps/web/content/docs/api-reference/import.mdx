@@ -61,6 +61,8 @@ Import a batch of events for a specific app.
 
 Same as [/v1/ingest](/docs/api-reference/ingest#event-fields). Required fields: `message`, `level`, `session_id`.
 
+The [validation rules](/docs/api-reference/ingest#validation-rules) for one event and the [cleaning and clipping](/docs/api-reference/ingest#cleaning-and-clipping) are the same too, except that a timestamp can be any past date. A rejected event does not affect the rest of its batch. The limits for web apps do not apply to import keys.
+
 ### Idempotency (upsert behavior)
 
 When an event's `client_event_id` matches an existing event, the import endpoint **updates** the existing event instead of skipping it. This means:
@@ -133,8 +135,8 @@ When migrating from another analytics system, map your existing fields to Owlmet
 | `source`, `platform` | `environment` | Must be `ios`, `ipados`, `macos`, `watchos`, `android`, `web`, or `backend`. |
 | `meta`, `metadata`, `properties` | `custom_attributes` | Key-value string pairs. Values truncated to 200 chars. |
 | `isDebug`, `debug` | `is_dev` | Boolean. |
-| `userId`, `user_id` | `user_id` | String. Anonymous users should use `owl_anon_` prefix. |
-| `sessionId`, `session_id` | `session_id` | Required. Generate one if your source doesn't have sessions. |
+| `userId`, `user_id` | `user_id` | String of at most 255 characters. A number is stored as text. Anonymous users should use `owl_anon_` prefix. |
+| `sessionId`, `session_id` | `session_id` | Required. Must be a UUID. Generate one if your source doesn't have sessions or uses another format. |
 | `created_at`, `timestamp` | `timestamp` | ISO 8601. Any historical date is accepted. |
 | `unique_id`, `event_id` | `client_event_id` | UUID. Critical for safe re-runs. |
 

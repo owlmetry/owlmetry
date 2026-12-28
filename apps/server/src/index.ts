@@ -1,44 +1,7 @@
 import Fastify from "fastify";
-import cors from "@fastify/cors";
-import cookie from "@fastify/cookie";
-import jwt from "@fastify/jwt";
 import { createDatabaseConnection } from "@owlmetry/db";
 import { config } from "./config.js";
-import { authRoutes } from "./routes/auth.js";
-import { ingestRoutes } from "./routes/ingest.js";
-import { feedbackIngestRoutes } from "./routes/feedback-ingest.js";
-import { questionnaireIngestRoutes } from "./routes/questionnaire-ingest.js";
-import { ingestAttachmentRoutes } from "./routes/ingest-attachment.js";
-import { attachmentsRoutes } from "./routes/attachments.js";
-import { importRoutes } from "./routes/import.js";
-import { eventsRoutes } from "./routes/events.js";
-import { appsRoutes } from "./routes/apps.js";
-import { projectsRoutes } from "./routes/projects.js";
-import { identityRoutes } from "./routes/identity.js";
-import { appUsersRoutes } from "./routes/app-users.js";
-import { teamsRoutes } from "./routes/teams.js";
-import { invitationRoutes } from "./routes/invitations.js";
-import { metricsRoutes, metricByIdRoutes, teamMetricsRoutes } from "./routes/metrics.js";
-import { funnelsRoutes, funnelByIdRoutes, teamFunnelsRoutes } from "./routes/funnels.js";
-import { auditLogsRoutes } from "./routes/audit-logs.js";
-import { userPropertiesRoutes } from "./routes/user-properties.js";
-import { attributionRoutes } from "./routes/attribution.js";
-import { integrationsRoutes } from "./routes/integrations.js";
-import { revenuecatRoutes } from "./routes/revenuecat.js";
-import { appleSearchAdsRoutes } from "./routes/apple-search-ads.js";
-import { appStoreConnectRoutes } from "./routes/app-store-connect.js";
-import { jobsRoutes, jobsByIdRoutes } from "./routes/jobs.js";
-import { issuesRoutes, teamIssuesRoutes } from "./routes/issues.js";
-import { feedbackRoutes, teamFeedbackRoutes } from "./routes/feedback.js";
-import { questionnaireRoutes, teamQuestionnaireRoutes } from "./routes/questionnaires.js";
-import { reviewsRoutes, teamReviewsRoutes } from "./routes/reviews.js";
-import { ratingsRoutes, teamRatingsRoutes } from "./routes/ratings.js";
-import { adsRoutes, teamAdsRoutes } from "./routes/ads.js";
-import { statsRoutes, teamStatsRoutes } from "./routes/stats.js";
-import { notificationsRoutes } from "./routes/notifications.js";
-import { devicesRoutes } from "./routes/devices.js";
-import { mcpRoute } from "./mcp/index.js";
-import { decompressPlugin } from "./middleware/decompress.js";
+import { registerHttpPlugins, registerRoutes, serializeRequestForLog } from "./http-layer.js";
 import { configureRateLimit } from "./middleware/rate-limit.js";
 import { createEmailService } from "./services/email.js";
 import { JobRunner } from "./services/job-runner.js";
@@ -50,7 +13,7 @@ import { createMobilePushAdapter } from "./services/notifications/adapters/mobil
 import { ApnsClient } from "./utils/apns/client.js";
 import type { ChannelAdapter } from "./services/notifications/types.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: { serializers: { req: serializeRequestForLog } } });
 
 // Rate limits
 configureRateLimit(config);
@@ -224,66 +187,13 @@ app.decorate("emailService", emailService);
 app.decorate("jobRunner", jobRunner);
 app.decorate("notificationDispatcher", notificationDispatcher);
 
-// Plugins
-await app.register(decompressPlugin);
-await app.register(cookie);
-await app.register(cors, {
-  origin: config.corsOrigins,
-  credentials: true,
-  methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+// Plugins and routes
+await registerHttpPlugins(app, {
+  jwtSecret: config.jwtSecret,
+  corsOrigins: config.corsOrigins,
+  browserSdkCors: config.browserSdkCors,
 });
-await app.register(jwt, { secret: config.jwtSecret });
-
-// Health check
-app.get("/health", async () => ({ status: "ok" }));
-
-// Routes
-await app.register(authRoutes, { prefix: "/v1/auth" });
-await app.register(ingestRoutes, { prefix: "/v1" });
-await app.register(feedbackIngestRoutes, { prefix: "/v1" });
-await app.register(questionnaireIngestRoutes, { prefix: "/v1" });
-await app.register(ingestAttachmentRoutes, { prefix: "/v1" });
-await app.register(attachmentsRoutes, { prefix: "/v1" });
-await app.register(importRoutes, { prefix: "/v1" });
-await app.register(eventsRoutes, { prefix: "/v1" });
-await app.register(appsRoutes, { prefix: "/v1" });
-await app.register(projectsRoutes, { prefix: "/v1" });
-await app.register(identityRoutes, { prefix: "/v1" });
-await app.register(appUsersRoutes, { prefix: "/v1" });
-await app.register(teamsRoutes, { prefix: "/v1" });
-await app.register(invitationRoutes, { prefix: "/v1" });
-await app.register(metricsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(metricByIdRoutes, { prefix: "/v1" });
-await app.register(teamMetricsRoutes, { prefix: "/v1" });
-await app.register(funnelsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(funnelByIdRoutes, { prefix: "/v1" });
-await app.register(teamFunnelsRoutes, { prefix: "/v1" });
-await app.register(auditLogsRoutes, { prefix: "/v1/teams/:teamId" });
-await app.register(userPropertiesRoutes, { prefix: "/v1" });
-await app.register(attributionRoutes, { prefix: "/v1" });
-await app.register(integrationsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(revenuecatRoutes, { prefix: "/v1" });
-await app.register(appleSearchAdsRoutes, { prefix: "/v1" });
-await app.register(appStoreConnectRoutes, { prefix: "/v1" });
-await app.register(jobsRoutes, { prefix: "/v1/teams/:teamId" });
-await app.register(jobsByIdRoutes, { prefix: "/v1" });
-await app.register(issuesRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamIssuesRoutes, { prefix: "/v1" });
-await app.register(feedbackRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamFeedbackRoutes, { prefix: "/v1" });
-await app.register(questionnaireRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamQuestionnaireRoutes, { prefix: "/v1" });
-await app.register(reviewsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamReviewsRoutes, { prefix: "/v1" });
-await app.register(ratingsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamRatingsRoutes, { prefix: "/v1" });
-await app.register(adsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamAdsRoutes, { prefix: "/v1" });
-await app.register(statsRoutes, { prefix: "/v1/projects/:projectId" });
-await app.register(teamStatsRoutes, { prefix: "/v1" });
-await app.register(notificationsRoutes, { prefix: "/v1" });
-await app.register(devicesRoutes, { prefix: "/v1" });
-await app.register(mcpRoute);
+await registerRoutes(app);
 
 // Start
 try {

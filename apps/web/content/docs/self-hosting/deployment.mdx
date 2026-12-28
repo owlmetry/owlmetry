@@ -154,6 +154,28 @@ systemctl reload nginx
 
 The ingest server block sets `client_max_body_size 2m` to allow compressed event batches. The API and web server blocks include WebSocket upgrade headers for potential future use.
 
+### CORS
+
+Browser SDKs call both the `ingest` and the `api` server block: attachment uploads go to `API_PUBLIC_URL`. The API server answers preflight requests and sets the CORS headers for both, so the config above needs no CORS lines.
+
+Do not add `Access-Control-*` headers or `OPTIONS` handling to any server block. A second `Access-Control-Allow-Origin` header makes browsers reject the response, and an `OPTIONS` rule in nginx hides the policy of the API server. See [CORS](/docs/self-hosting/configuration#cors) for the settings.
+
+To check both hosts, send a preflight request from an origin that is not your dashboard:
+
+```bash
+for host in ingest api; do
+  curl -si -X OPTIONS "https://$host.yourdomain.com/v1/ingest" \
+    -H 'Origin: https://example.com' \
+    -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin'
+done
+# access-control-allow-origin: *
+# access-control-allow-origin: *
+```
+
+### Visitor addresses behind Cloudflare
+
+Per-visitor rate limits for web apps need the visitor's address. [Client IP and rate limits](/docs/self-hosting/configuration#client-ip-and-rate-limits) describes the two safe setups, including the `real_ip` lines for nginx.
+
 ### Attachments
 
 The config above already includes the `/_attachments/` internal location and a 260 MB `client_max_body_size` to allow SDK attachment uploads. Downloads are served via nginx `X-Accel-Redirect`, which maps the internal URI prefix (`OWLMETRY_ATTACHMENTS_INTERNAL_URI=/_attachments/`) to the on-disk directory (`OWLMETRY_ATTACHMENTS_PATH=/opt/owlmetry-attachments`). The full reference snippet with comments lives at `deploy/attachments-nginx-snippet.conf` in the repo.

@@ -1,12 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { apps, events, eventAttachments, funnelEvents, metricEvents } from "@owlmetry/db";
+import type { Db } from "@owlmetry/db";
 import {
   MAX_BATCH_SIZE,
   ALLOWED_ENVIRONMENTS_FOR_PLATFORM,
 } from "@owlmetry/shared";
-import type { IngestRequest, IngestEventPayload } from "@owlmetry/shared";
-import { requirePermission } from "../middleware/auth.js";
+import type { IngestRequest } from "@owlmetry/shared";
+import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { createRateLimit } from "../middleware/rate-limit.js";
 import {
   validateEventPayload,
@@ -21,13 +22,35 @@ import {
   mergeStragglerAnonAppUserRows,
 } from "../utils/claimed-identity.js";
 
+/**
+ * Makes requests that carry events of the same session wait for each other until
+ * the transaction ends. The next statement of the transaction then sees what the
+ * earlier request inserted. Locks are taken in key order, so two batches that
+ * share several sessions cannot deadlock.
+ */
+async function lockEventSessions(
+  tx: Pick<Db, "execute">,
+  app_id: string,
+  sessionIds: string[]
+): Promise<void> {
+  const names = [...new Set(sessionIds.map((id) => `${app_id}:${id.toLowerCase()}`))];
+  await tx.execute(sql`
+    SELECT pg_advisory_xact_lock(key)
+    FROM (
+      SELECT DISTINCT hashtextextended(name, 0) AS key
+      FROM unnest(ARRAY[${sql.join(names.map((name) => sql`${name}`), sql`, `)}]::text[]) AS name
+      ORDER BY key
+    ) AS keys
+  `);
+}
+
 export async function ingestRoutes(app: FastifyInstance) {
   app.post<{ Body: IngestRequest }>(
     "/ingest",
     { preHandler: [requirePermission("events:write"), createRateLimit("ingest")] },
     async (request, reply) => {
       const auth = request.auth;
-      const { bundle_id, events: payloads } = request.body;
+      const { bundle_id, events: payloads } = request.body ?? ({} as Partial<IngestRequest>);
 
       if (!Array.isArray(payloads) || payloads.length === 0) {
         return reply.code(400).send({ error: "events array is required" });
@@ -81,14 +104,16 @@ export async function ingestRoutes(app: FastifyInstance) {
       }
 
       const errors: Array<{ index: number; message: string }> = [];
-      const validated: Array<{ index: number; event: IngestEventPayload }> = [];
+      const rows: Array<typeof events.$inferInsert> = [];
+      const api_key_id = auth.type === "api_key" ? auth.key_id : null;
+      const webClientKey = isWebClientKey(auth);
       const allowedEnvironments = ALLOWED_ENVIRONMENTS_FOR_PLATFORM[
         appRow.platform as keyof typeof ALLOWED_ENVIRONMENTS_FOR_PLATFORM
       ];
 
       for (let i = 0; i < payloads.length; i++) {
         const e = payloads[i];
-        const err = validateEventPayload(e, i, { maxAgeDays: 30 });
+        const err = validateEventPayload(e, i, { maxAgeDays: 30, webClientKey });
         if (err) {
           errors.push({ index: i, message: err });
           continue;
@@ -100,61 +125,75 @@ export async function ingestRoutes(app: FastifyInstance) {
           });
           continue;
         }
-        validated.push({ index: i, event: e });
+        rows.push(buildEventRow(e, app_id, api_key_id, countryCode));
       }
 
       // Batch dedup check: collect all client_event_ids, query once
-      const clientEventIds = validated
-        .map((v) => v.event.client_event_id)
+      const clientEventIds = rows
+        .map((row) => row.client_event_id)
         .filter((id): id is string => !!id);
 
-      const existingIds = new Set<string>();
-      if (clientEventIds.length > 0) {
-        // Bound the dedup query to the last 48 hours so Postgres can prune
-        // older partitions instead of scanning every month's index.
-        const dedupHorizon = new Date(Date.now() - 48 * 60 * 60 * 1000);
-        const existing = await app.db
-          .select({ client_event_id: events.client_event_id })
-          .from(events)
-          .where(
-            and(
-              eq(events.app_id, app_id),
-              inArray(events.client_event_id, clientEventIds),
-              gte(events.timestamp, dedupHorizon)
-            )
-          );
-        for (const row of existing) {
-          if (row.client_event_id) existingIds.add(row.client_event_id);
+      const insertNewEvents = async (db: Pick<Db, "select" | "insert">) => {
+        const existingIds = new Set<string>();
+        if (clientEventIds.length > 0) {
+          // Bound the dedup query to the last 48 hours so Postgres can prune
+          // older partitions instead of scanning every month's index.
+          const dedupHorizon = new Date(Date.now() - 48 * 60 * 60 * 1000);
+          const existing = await db
+            .select({ client_event_id: events.client_event_id })
+            .from(events)
+            .where(
+              and(
+                eq(events.app_id, app_id),
+                inArray(events.client_event_id, clientEventIds),
+                gte(events.timestamp, dedupHorizon)
+              )
+            );
+          for (const row of existing) {
+            if (row.client_event_id) existingIds.add(row.client_event_id);
+          }
         }
-      }
 
-      const api_key_id = auth.type === "api_key" ? auth.key_id : null;
+        const claimedMap = await resolveClaimedUserIds(
+          db,
+          appRow.project_id,
+          rows.map((row) => row.user_id)
+        );
 
-      const claimedMap = await resolveClaimedUserIds(
-        app.db,
-        appRow.project_id,
-        validated.map((v) => v.event.user_id)
-      );
-
-      const valid: Array<typeof events.$inferInsert> = [];
-      for (const { event: e } of validated) {
-        if (e.client_event_id && existingIds.has(e.client_event_id)) {
-          continue;
+        const valid: Array<typeof events.$inferInsert> = [];
+        for (const row of rows) {
+          if (row.client_event_id && existingIds.has(row.client_event_id)) {
+            continue;
+          }
+          const resolved = row.user_id ? claimedMap.get(row.user_id) : undefined;
+          valid.push(resolved ? { ...row, user_id: resolved } : row);
         }
-        const resolved = e.user_id ? claimedMap.get(e.user_id) : undefined;
-        const rewritten = resolved ? { ...e, user_id: resolved } : e;
-        valid.push(buildEventRow(rewritten, app_id, api_key_id, countryCode));
-      }
+
+        if (valid.length > 0) await db.insert(events).values(valid);
+        return { valid, claimedMap };
+      };
+
+      // Web keys only: a page that unloads while a send is in flight sends the
+      // same events again, and both requests can pass the duplicate check before
+      // either one inserts. The lock makes check and insert atomic per session.
+      // Every other key keeps the path without a transaction or a lock, so the
+      // traffic of the released SDKs does not change.
+      const { valid, claimedMap } =
+        webClientKey && clientEventIds.length > 0
+          ? await app.db.transaction(async (tx) => {
+              await lockEventSessions(tx, app_id, rows.map((row) => row.session_id));
+              return insertNewEvents(tx);
+            })
+          : await insertNewEvents(app.db);
 
       if (valid.length > 0) {
-        await app.db.insert(events).values(valid);
         await dualWriteSpecializedEvents(app.db, valid, api_key_id, request.log);
         await upsertAppUsers(app.db, valid, appRow.project_id, app_id, appRow.platform, request.log);
 
         // Keep the app's shipped-languages list (drives the localization gap)
         // current from what the SDK reports. No-ops when unchanged.
         const supportedLanguages = payloads.find(
-          (p) => Array.isArray(p.supported_languages) && p.supported_languages.length > 0
+          (p) => Array.isArray(p?.supported_languages) && p.supported_languages.length > 0
         )?.supported_languages;
         await updateAppSupportedLanguages(app.db, app_id, supportedLanguages, request.log);
 

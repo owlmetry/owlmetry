@@ -29,9 +29,9 @@ Reserve an event attachment. The SDK sends metadata (filename, size, SHA-256, co
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `client_event_id` | string | Yes | Links the attachment to its event (matches `events.client_event_id`). |
+| `client_event_id` | string | Yes | UUID. Links the attachment to its event (matches `events.client_event_id`). |
 | `original_filename` | string | Yes | Filename shown in the dashboard. Max 255 chars. |
-| `content_type` | string | Yes | MIME type. Executables/scripts are rejected with 415. |
+| `content_type` | string | Yes | MIME type. Max 128 chars. Executables/scripts are rejected with 415. |
 | `size_bytes` | integer | Yes | Declared size, used for quota checks before upload. |
 | `sha256` | string | Yes | 64-char lowercase hex of the file's SHA-256. Verified during upload. |
 | `user_id` | string | No | End-user ID — enables the per-user quota check. Omit for backend apps that don't track end-users. **Required** with the client key of a `web` app. |

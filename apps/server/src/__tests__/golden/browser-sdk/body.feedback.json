@@ -1,0 +1,1 @@
+{"bundle_id":"app.example.com","message":"trimmed text","session_id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","user_id":"user_12345","submitter_name":"Jane","submitter_email":"jane@example.com","app_version":"1.2.3","sdk_name":"owlmetry-browser","sdk_version":"0.1.0","environment":"web","device_model":"Chrome 131 (Desktop)","os_version":"macOS 14.5","is_dev":false}
