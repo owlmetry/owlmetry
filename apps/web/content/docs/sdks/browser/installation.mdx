@@ -27,7 +27,7 @@ For a site without a build step, put this in the `<head>`, before your own scrip
 <script>
 !function(w){if(w.Owlmetry)return;var q=[],O={};
 "configure info debug warn error step recordMetric screen setUser clearUser setUserProperties setConsent optIn optOut"
-.split(" ").forEach(function(m){O[m]=function(){q.length<100&&q.push([m,[].slice.call(arguments),Date.now()])}});
+.split(" ").forEach(function(m){O[m]=function(){(q.length<100||/^(setC|opt)/.test(m))&&q.push([m,[].slice.call(arguments),Date.now()])}});
 w.Owlmetry={Owl:O,_q:q}}(window);
 </script>
 <script async src="https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js" crossorigin="anonymous"></script>
@@ -40,7 +40,7 @@ Owlmetry.Owl.configure({
 </script>
 ```
 
-The first script is a stub. It keeps up to 100 calls, with their times, until the SDK has loaded. Your code does not wait for the SDK, and it does not break when a content blocker stops the file.
+The first script is a stub. It keeps up to 100 calls, with their times, until the SDK has loaded. Consent calls (`setConsent()`, `optIn()`, and `optOut()`) are always kept, also above that limit. Your code does not wait for the SDK, and it does not break when a content blocker stops the file.
 
 The stub knows only the calls that return nothing. Use `startOperation()`, `flush()`, the feedback and questionnaire calls, and values such as `Owl.sessionId` after the SDK has loaded, for example in a click handler.
 

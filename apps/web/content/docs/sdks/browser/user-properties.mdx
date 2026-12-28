@@ -24,7 +24,7 @@ Owl.setUserProperties({ plan: user.plan, role: user.role });
 
 Without a user, the properties belong to the anonymous visitor. After `Owl.setUser()`, the server merges them into the user. When both have a key, the value of the user stays.
 
-While [consent](/docs/sdks/browser/privacy-compliance) is denied, the call is ignored.
+While [consent](/docs/sdks/browser/privacy-compliance) is denied, the call is ignored. While it is pending, the values wait for the decision. They are dropped when the user logs out before that, or when you set another user.
 
 ## Removing a Property
 

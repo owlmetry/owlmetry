@@ -18,7 +18,7 @@ Owl.configure({
 });
 ```
 
-`configure()` never throws. It returns `true` when the SDK is on, and `false` when it stays off. Calls that come earlier are not lost: the SDK keeps the first 100 and replays them with their original times.
+`configure()` never throws. It returns `true` when the SDK is on, and `false` when it stays off. Calls that come earlier are not lost: the SDK keeps the first 100 and replays them with their original times. [Consent calls](/docs/sdks/browser/privacy-compliance#consent-api) are always kept, also above that limit.
 
 See [Frameworks](/docs/sdks/browser/frameworks) for the right place in React, Next.js, and Vue.
 
@@ -39,7 +39,7 @@ See [Frameworks](/docs/sdks/browser/frameworks) for the right place in React, Ne
 | `respectGlobalPrivacyControl` | `boolean` | `false` | Treats the Global Privacy Control signal of the browser as `"denied"`. |
 | `persistence` | `"localStorage" \| "memory"` | `"localStorage"` | `"memory"` writes nothing to web storage. Each page load is then a new visitor. |
 | `captureUnhandled` | `boolean` | `true` | [Automatic error capture](/docs/sdks/browser/events#automatic-error-capture). |
-| `ignoreErrors` | `(string \| RegExp)[]` | `[]` | Errors that automatic capture drops. A string matches a part of the message. |
+| `ignoreErrors` | `(string \| RegExp)[]` | `[]` | Errors that automatic capture drops. A string matches a part of the message. URLs in the message have [no query](/docs/sdks/browser/events#urls-in-errors), so a pattern cannot match one. |
 | `networkTrackingEnabled` | `boolean \| object` | `true` | [Network tracking](/docs/sdks/browser/events#network-request-tracking). Takes `false` or an object of [options](#network-options). |
 | `screenTrackingEnabled` | `boolean \| object` | `true` | [Screen tracking](/docs/sdks/browser/screen-tracking). Takes `false` or an object of [options](#screen-options). |
 | `attributionEnabled` | `boolean` | `true` | Stores the [campaign of the first visit](/docs/sdks/browser/user-properties#first-touch-attribution) on the user. |
@@ -150,7 +150,9 @@ await Owl.flush(); // sends the queued events now
 await Owl.shutdown(); // sends them and stops the SDK until the next configure()
 ```
 
-Neither call rejects. After `shutdown()`, all calls do nothing.
+Neither call rejects. After `shutdown()`, all calls do nothing until the next `configure()`.
+
+`shutdown()` does not wait for [files](/docs/sdks/browser/events#file-attachments): their upload goes on after it. An opt-out ends everything that the stopped SDK still sends. It can come from another tab, or from the next `configure()` with the same endpoint and bundle ID: with `consent: "denied"`, or with `Owl.optOut()` after it.
 
 ## Next Steps
 

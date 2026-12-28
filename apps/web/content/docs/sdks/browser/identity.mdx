@@ -34,7 +34,7 @@ This does two things:
 - A user ID has 1 to 255 characters and does not start with `owl_anon_`. The SDK ignores other values.
 - A call with a different user first does what `clearUser()` does. Two users never share one anonymous ID.
 - When the server cannot be reached, the SDK tries again, also at the next page load.
-- `Owl.currentUserId` returns your user ID, or the anonymous ID without a user.
+- `Owl.currentUserId` returns your user ID, or the anonymous ID without a user. It is `null` before `configure()` and while consent is denied.
 
 Use IDs that nobody can guess, such as the primary key of your user table if it is random. The client key of your site is [public](/docs/sdks/browser/privacy-compliance#what-a-public-client-key-can-do).
 
@@ -55,6 +55,14 @@ It always starts a **new anonymous visitor and a new session**. This differs fro
 
 Without a user, the call does nothing. Call it only at a real logout, and not while your page still checks whether somebody is logged in.
 
+### Logout without Consent
+
+`Owl.clearUser()` also works while [consent](/docs/sdks/browser/privacy-compliance) is pending or denied:
+
+- It removes the user that an earlier visit stored in this browser. The session, the note about the first visit, the hashes of the sent properties, and the list of shown questionnaires go too.
+- While consent is pending, it drops the events that wait for the decision, because the person who caused them never accepted. `Owl.setUser()` with another user on the same page drops them too.
+- Without a user on the page and in the storage, it changes nothing.
+
 ## Sessions
 
 A session is one visit. It holds all events that belong together, and it is shared by all tabs of the site.
@@ -65,7 +73,7 @@ A session is one visit. It holds all events that belong together, and it is shar
 - A page load or a new tab continues the session.
 - A hidden tab does not keep a session alive.
 
-`Owl.sessionId` returns the current ID. See [Linking browser and backend events](/docs/sdks/browser/events#linking-browser-and-backend-events) for how to share it with your server.
+`Owl.sessionId` returns the current ID, or `null` before `configure()` and while consent is denied. See [Linking browser and backend events](/docs/sdks/browser/events#linking-browser-and-backend-events) for how to share it with your server.
 
 With `persistence: "memory"`, or when the browser blocks storage, each page load has its own session and its own anonymous ID.
 
@@ -79,7 +87,7 @@ These counters belong to the browser and drive the [questionnaire triggers](/doc
 
 ## Several Tabs
 
-All tabs of one origin share the user, the session, and the [consent](/docs/sdks/browser/privacy-compliance) decision. A login or a logout in one tab applies to the others at once. When two tabs begin a session in the same moment, a short second session can appear in the dashboard.
+All tabs of one origin share the user, the session, and the [consent](/docs/sdks/browser/privacy-compliance) decision. A login or a logout in one tab applies to the others at once. When the visitor accepts in one tab, the other tabs take over its user. A tab that waited for the decision with another user drops its own events and user properties. When two tabs begin a session in the same moment, a short second session can appear in the dashboard.
 
 ## Identity Flow
 

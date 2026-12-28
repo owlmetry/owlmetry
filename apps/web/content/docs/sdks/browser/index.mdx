@@ -32,8 +32,8 @@ The SDK never breaks the page that it runs on: no call throws, and `configure()`
 
 | Import | Script file | Holds |
 |--------|-------------|-------|
-| `@owlmetry/browser` | `owlmetry.iife.js` (about 26 KB with gzip) | The SDK, including feedback and questionnaires without a UI |
-| `@owlmetry/browser/ui` | `owlmetry.full.iife.js` (about 35 KB, SDK included) | The feedback form and the questionnaire dialog |
+| `@owlmetry/browser` | `owlmetry.iife.js` (about 27 KB with gzip) | The SDK, including feedback and questionnaires without a UI |
+| `@owlmetry/browser/ui` | `owlmetry.full.iife.js` (about 37 KB, SDK included) | The feedback form and the questionnaire dialog |
 
 ## Features
 
@@ -83,7 +83,7 @@ The calls have the same names as in the [Swift SDK](/docs/sdks/swift). These dif
 | Area | Swift SDK | Web SDK |
 |------|-----------|---------|
 | `configure()` | Throws | Returns `false` and writes the reason to the console |
-| Calls before `configure()` | Dropped | The first 100 are kept and replayed |
+| Calls before `configure()` | Dropped | The first 100, and every consent call, are kept and replayed |
 | Second `configure()` | Starts a new session | Ignored when endpoint, key, and bundle ID are the same |
 | Session | One per app launch | Ends after 30 idle minutes, and is shared by all tabs |
 | `clearUser()` | Keeps the anonymous ID | Always starts a new anonymous user and a new session |

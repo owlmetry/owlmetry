@@ -14,6 +14,7 @@ The SDK records each page load and each route change of a single-page app as a s
 
 - `_duration_ms` counts only the time in which the page was visible. Time in a background tab does not count.
 - `_nav_type` is `load`, `push`, `replace`, `pop`, `bfcache` (the browser restored the page from its memory), or `manual`.
+- After an opt-out and a new opt-in on the same page, the current automatic screen is recorded again, with `_nav_type` `load`.
 - A change of only the query or the fragment is not a new screen.
 - A redirect to another route within 50 milliseconds gives one screen.
 

@@ -35,7 +35,7 @@ This page is guidance and not legal advice. You are responsible for the data tha
 | `pending` | Nothing | None | The last 200 wait in memory for the decision |
 | `denied` | Only the decision | None | Dropped |
 
-- After a grant, the waiting events are sent with their original times.
+- After a grant, the waiting events are sent with their original times. A logout or another user before the decision [drops them](/docs/sdks/browser/identity#logout-without-consent).
 - [Feedback](/docs/sdks/browser/feedback) works in every state, because the visitor asks for it. Without consent it carries no user ID and no session ID.
 - [Questionnaires](/docs/sdks/browser/questionnaires) and file attachments need consent.
 - A value that the SDK does not know, for example `null` from a banner that has not loaded, counts as `"pending"`.
@@ -56,7 +56,11 @@ The state at the start is the first of these that exists:
 | `Owl.optOut({ clearIdentity: false })` | The same, but the anonymous ID, the user, and the session stay for a later opt-in. |
 | `Owl.consent` | The current state. |
 
-The SDK stores the decision in `localStorage`, and it applies in all open tabs of the site at once.
+The SDK stores the decision in `localStorage`, and it applies in all open tabs of the site at once. A page that the visitor opens again with the Back button takes it over too.
+
+- `setConsent()`, `optIn()`, and `optOut()` also work before `configure()`. They are always kept, also when the limit of 100 early calls is reached.
+- An opt-out also ends what a stopped SDK still sends, including files. See [Flush and shutdown](/docs/sdks/browser/configuration#flush-and-shutdown).
+- After an opt-out and a new opt-in on the same page, the current automatic [screen](/docs/sdks/browser/screen-tracking) is recorded again.
 
 **With `persistence: "memory"`, the SDK stores no decision.** The same is true when the browser blocks storage. An opt-out then ends with the page, and the next page load records again. Save the choice yourself, for example in the account settings or in your own cookie, and pass it on every `configure()`: `consent: savedChoice ?? "granted"`.
 
@@ -132,7 +136,9 @@ This is a best effort. When your paths hold secrets of another shape, use one of
 - [`ignoreUrls`](/docs/sdks/browser/events#network-request-tracking) skips requests.
 - [`beforeSend`](/docs/sdks/browser/events#changing-events-before-they-are-sent) changes or drops any event.
 
-Queries, fragments, and passwords in URLs are never sent. A hash router with `trackHash: true` is the exception: its path is part of the screen name. The messages and stacks of errors are sent as they are, except that a fragment with values, such as `#access_token=…`, is removed.
+The SDK never sends the query, the fragment, or the user info (`user:password@`) of an address that it records. There are two exceptions: the `utm_*` values and the type of the click ID of the first visit, and the path of a hash router with `trackHash: true`, which is part of the screen name. URLs in the messages, stacks, and causes of errors lose their query, their user info, and a fragment with values, such as `#access_token=…`. Their path is not masked. See [URLs in errors](/docs/sdks/browser/events#urls-in-errors).
+
+Texts that you pass to the SDK are sent as they are: messages, attributes, your own screen names, and the error of `operation.fail()`.
 
 ## What a Public Client Key Can Do
 

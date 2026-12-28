@@ -46,7 +46,7 @@ Each method adds these attributes:
 |-----------|-------------|
 | `tracking_id` | Connects this event to the start event. |
 | `duration_ms` | Milliseconds since `startOperation()`. |
-| `error` | Text of the error, only for `fail()`. |
+| `error` | Text of the error, only for `fail()`. Cut at 200 characters. URLs in it are sent as they are. |
 
 ### Rules
 

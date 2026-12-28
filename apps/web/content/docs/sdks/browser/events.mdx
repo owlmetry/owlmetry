@@ -45,6 +45,16 @@ The SDK reads the value into reserved `_error_*` attributes. The server uses `_e
 
 Without a message, the event has the message of the error.
 
+### URLs in Errors
+
+The URL in an error can hold a secret. The SDK therefore cleans every URL in the message, the stack, the causes, and the first error of an `AggregateError`:
+
+- The query and the user info (`user:password@`) are removed.
+- A fragment with `=` or `&` is removed, for example `#access_token=…`. The path of a hash router stays, for example `#/orders`.
+- The path stays as it is. IDs and tokens in it are not masked.
+
+This holds for caught values and for [automatic error capture](#automatic-error-capture). A message or an attribute that you write yourself is sent as it is.
+
 ## Method Signature
 
 `info`, `debug`, `warn`, and `error` with a text have the same shape. `error` with a caught value takes an optional message as its second argument.
@@ -62,7 +72,7 @@ Owl.error(error: unknown, message?: string, attributes?: Record<string, unknown>
 | `options.attachments` | Files to upload with the event. See [File attachments](#file-attachments). |
 | `options.sourceModule` | The part of your code that logs, for example `"checkout"`. Cut at 255 characters. The SDK never derives it from a stack, because the names in a bundle change with each deploy. |
 
-An event has at most 64 attributes, including those of the SDK, and an attribute name has at most 64 characters. The SDK drops attributes above the limit, because the [server rejects](/docs/api-reference/ingest#limits-for-web-apps) such events from web apps.
+An event has at most 64 attributes, including those of the SDK, and an attribute name has at most 64 characters. The SDK cuts longer names and drops attributes above the limit, because the [server rejects](/docs/api-reference/ingest#limits-for-web-apps) such events from web apps.
 
 ## Automatic Error Capture
 
@@ -75,7 +85,7 @@ Some of them are not reported, or not as an error:
 - An error object that you already passed to `Owl.error()` is not reported again.
 - A page reports at most 30 automatic errors per minute and 200 in total.
 
-Drop more with `ignoreErrors`, or turn the capture off with `captureUnhandled: false`.
+Drop more with `ignoreErrors`, or turn the capture off with `captureUnhandled: false`. The patterns are compared with the [cleaned message](#urls-in-errors), so they cannot match the query of a URL.
 
 Frameworks can catch the errors of your components before the browser sees them. See [Frameworks](/docs/sdks/browser/frameworks) for React error boundaries and the Vue error handler.
 
@@ -95,7 +105,7 @@ This version has no source maps. The dashboard shows the stack as the browser re
 
 ## Network Request Tracking
 
-The SDK watches `fetch` and `XMLHttpRequest` and records one `sdk:network_request` event when a request ends:
+The SDK watches `fetch` and `XMLHttpRequest` and records one `sdk:network_request` event when a request ends. This includes synchronous `XMLHttpRequest` calls:
 
 | Request | Level | Recorded |
 |---------|-------|----------|
@@ -113,7 +123,7 @@ A failed request never has level `error`, so it opens no issue. Call `Owl.error(
 | `_http_status` | Status code. Absent when there is no answer, or when the browser hides it. |
 | `_http_duration_ms` | Duration in milliseconds. |
 | `_http_response_size` | Size of the response, when it is known. |
-| `_http_error` | Why there is no answer, for example `TypeError: Failed to fetch`. |
+| `_http_error` | Why there is no answer. For `fetch`, the error, for example `TypeError: Failed to fetch`. For `XMLHttpRequest`, `NetworkError`, `TimeoutError`, or `AbortError`. |
 
 The SDK does not record its own requests. Skip others with `ignoreUrls`, or turn the tracking off:
 
@@ -151,8 +161,9 @@ try {
 | `contentType` | Default: the type of the `File`, otherwise from the file extension. |
 
 - A file has at most 10 MiB.
+- At most 20 files and 40 MiB wait for their upload at one time, including the file that is uploaded at the moment. The SDK skips a file above that limit and still sends its event. With `debug: true`, the console tells this.
 - The page must be served over HTTPS or from `localhost`, because the browser offers the needed checksum only there.
-- Attachments need [consent](/docs/sdks/browser/privacy-compliance).
+- Attachments need [consent](/docs/sdks/browser/privacy-compliance). While it is pending, files are skipped and do not wait for the decision. An opt-out ends the uploads that still run.
 - Files are in memory only. A file that is not uploaded when the page closes is lost. Its event is still sent.
 - The [quotas](/docs/concepts/attachments#quotas-and-limits) of the project and the user apply. A refused file never affects the event or your page.
 
