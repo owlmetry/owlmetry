@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import postgres from "postgres";
@@ -329,6 +329,105 @@ describe("client_event_id in upper case (Swift)", () => {
     const res = await importEvents([event({ client_event_id: upper, timestamp, message: "changed" })]);
     expect(res.json()).toEqual({ accepted: 0, updated: 1, rejected: 0 });
     expect((await onlyEvent()).message).toBe("changed");
+  });
+});
+
+describe("requests with the same events that overlap", () => {
+  const ROUNDS = 10;
+  const batchOf = (count: number, session_id: string = randomUUID()) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...event({ message: `metric:m${i}:complete` }),
+      session_id,
+      client_event_id: randomUUID(),
+    }));
+
+  const stored = async (table: "events" | "metric_events") =>
+    (await sql`SELECT client_event_id FROM ${sql(table)} ORDER BY 1`).map((row) => row.client_event_id);
+
+  /** Sends every batch at the same time and returns the accepted counts. */
+  async function sendTogether(batches: unknown[][]) {
+    resetRateLimitBuckets();
+    const responses = await Promise.all(batches.map((batch) => ingest(batch, web)));
+    for (const res of responses) {
+      expect(res.statusCode).toBe(200);
+      expect(res.json().rejected).toBe(0);
+    }
+    return responses.map((res) => res.json().accepted as number);
+  }
+
+  // The lock of lockEventSessions in routes/ingest.ts.
+  const lockSession = (tx: postgres.Sql, appId: string, sessionId: string) =>
+    tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${appId}:${sessionId}`}, 0))`;
+
+  it("stores each event of a web key once", async () => {
+    const sent: string[] = [];
+    for (let round = 0; round < ROUNDS; round++) {
+      const batch = batchOf(31);
+      sent.push(...batch.map((e) => e.client_event_id));
+      expect((await sendTogether([batch, batch])).sort()).toEqual([0, batch.length]);
+    }
+    expect(await stored("events")).toEqual(sent.sort());
+    expect(await stored("metric_events")).toEqual(sent);
+  });
+
+  it("accepts only the new events of a batch that overlaps in part", async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const session = randomUUID();
+      const [first, both, second] = [batchOf(3, session), batchOf(3, session), batchOf(3, session)];
+      const accepted = await sendTogether([[...first, ...both], [...both, ...second]]);
+      expect(accepted.sort()).toEqual([3, 6]);
+    }
+    expect(await stored("events")).toHaveLength(ROUNDS * 9);
+  });
+
+  it("stores each event once when the batches share several sessions in a different order", async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const batch = Array.from({ length: 5 }, () => batchOf(2)).flat();
+      expect((await sendTogether([batch, [...batch].reverse()])).sort()).toEqual([0, batch.length]);
+    }
+    expect(await stored("events")).toHaveLength(ROUNDS * 10);
+  });
+
+  it("waits for a web request of the same session and then sees its events", async () => {
+    const [held] = batchOf(1);
+    const res = await raceAgainst(
+      async (tx) => {
+        await lockSession(tx, testData.webAppId, held.session_id);
+        await tx`
+          INSERT INTO events (app_id, client_event_id, session_id, level, message, timestamp)
+          VALUES (${testData.webAppId}, ${held.client_event_id}, ${held.session_id}, 'info', 'first', NOW())
+        `;
+      },
+      () => ingest([held], web),
+    );
+    expect(res.json()).toEqual({ accepted: 0, rejected: 0 });
+    expect((await onlyEvent()).message).toBe("first");
+  });
+
+  it("does not wait for a web request of another session", async () => {
+    await sql.begin(async (tx) => {
+      await lockSession(tx as unknown as postgres.Sql, testData.webAppId, randomUUID());
+      expect(await sendTogether([batchOf(2), batchOf(3)])).toEqual([2, 3]);
+    });
+    expect(await stored("events")).toHaveLength(5);
+  });
+
+  // The lock is taken only inside this transaction.
+  it.each([
+    ["apple", apple, 0],
+    ["android", { key: TEST_ANDROID_CLIENT_KEY, bundle_id: TEST_ANDROID_BUNDLE_ID }, 0],
+    ["backend", { key: TEST_BACKEND_CLIENT_KEY, bundle_id: "" }, 0],
+    ["web", web, 1],
+  ])("opens a transaction for a web key only: %s", async (_, target, transactions) => {
+    const transaction = vi.spyOn(app.db, "transaction");
+    try {
+      const batch = batchOf(2);
+      expect((await ingest(batch, target)).json()).toEqual({ accepted: 2, rejected: 0 });
+      expect((await ingest(batch, target)).json()).toEqual({ accepted: 0, rejected: 0 });
+      expect(transaction).toHaveBeenCalledTimes(transactions * 2);
+    } finally {
+      transaction.mockRestore();
+    }
   });
 });
 

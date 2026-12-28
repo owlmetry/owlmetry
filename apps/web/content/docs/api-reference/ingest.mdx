@@ -106,7 +106,7 @@ All other problems affect one event only. The server rejects that event, stores 
 
 For `client_event_id`, `user_id`, and `custom_attributes`, `null` and an empty string count as absent.
 
-**Deduplication:** Events with a `client_event_id` that matches an existing event (within the last 48 hours) are silently skipped. They count neither as accepted nor as rejected. The comparison ignores letter case.
+**Deduplication:** Events with a `client_event_id` that matches an existing event (within the last 48 hours) are silently skipped. They count neither as accepted nor as rejected. The comparison ignores letter case. For web apps, the check is atomic: a resend that overlaps the first request is stored once.
 
 ### Cleaning and clipping
 

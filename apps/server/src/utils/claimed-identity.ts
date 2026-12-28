@@ -18,7 +18,7 @@ type AppUserRow = typeof appUsers.$inferSelect;
  * arrays, triggering "malformed array literal" errors at runtime.
  */
 export async function resolveClaimedUserIds(
-  db: Db,
+  db: Pick<Db, "select">,
   projectId: string,
   incomingUserIds: readonly (string | null | undefined)[]
 ): Promise<Map<string, string>> {

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { apps, events, eventAttachments, funnelEvents, metricEvents } from "@owlmetry/db";
+import type { Db } from "@owlmetry/db";
 import {
   MAX_BATCH_SIZE,
   ALLOWED_ENVIRONMENTS_FOR_PLATFORM,
@@ -20,6 +21,28 @@ import {
   resolveClaimedUserIds,
   mergeStragglerAnonAppUserRows,
 } from "../utils/claimed-identity.js";
+
+/**
+ * Makes requests that carry events of the same session wait for each other until
+ * the transaction ends. The next statement of the transaction then sees what the
+ * earlier request inserted. Locks are taken in key order, so two batches that
+ * share several sessions cannot deadlock.
+ */
+async function lockEventSessions(
+  tx: Pick<Db, "execute">,
+  app_id: string,
+  sessionIds: string[]
+): Promise<void> {
+  const names = [...new Set(sessionIds.map((id) => `${app_id}:${id.toLowerCase()}`))];
+  await tx.execute(sql`
+    SELECT pg_advisory_xact_lock(key)
+    FROM (
+      SELECT DISTINCT hashtextextended(name, 0) AS key
+      FROM unnest(ARRAY[${sql.join(names.map((name) => sql`${name}`), sql`, `)}]::text[]) AS name
+      ORDER BY key
+    ) AS keys
+  `);
+}
 
 export async function ingestRoutes(app: FastifyInstance) {
   app.post<{ Body: IngestRequest }>(
@@ -110,43 +133,60 @@ export async function ingestRoutes(app: FastifyInstance) {
         .map((row) => row.client_event_id)
         .filter((id): id is string => !!id);
 
-      const existingIds = new Set<string>();
-      if (clientEventIds.length > 0) {
-        // Bound the dedup query to the last 48 hours so Postgres can prune
-        // older partitions instead of scanning every month's index.
-        const dedupHorizon = new Date(Date.now() - 48 * 60 * 60 * 1000);
-        const existing = await app.db
-          .select({ client_event_id: events.client_event_id })
-          .from(events)
-          .where(
-            and(
-              eq(events.app_id, app_id),
-              inArray(events.client_event_id, clientEventIds),
-              gte(events.timestamp, dedupHorizon)
-            )
-          );
-        for (const row of existing) {
-          if (row.client_event_id) existingIds.add(row.client_event_id);
+      const insertNewEvents = async (db: Pick<Db, "select" | "insert">) => {
+        const existingIds = new Set<string>();
+        if (clientEventIds.length > 0) {
+          // Bound the dedup query to the last 48 hours so Postgres can prune
+          // older partitions instead of scanning every month's index.
+          const dedupHorizon = new Date(Date.now() - 48 * 60 * 60 * 1000);
+          const existing = await db
+            .select({ client_event_id: events.client_event_id })
+            .from(events)
+            .where(
+              and(
+                eq(events.app_id, app_id),
+                inArray(events.client_event_id, clientEventIds),
+                gte(events.timestamp, dedupHorizon)
+              )
+            );
+          for (const row of existing) {
+            if (row.client_event_id) existingIds.add(row.client_event_id);
+          }
         }
-      }
 
-      const claimedMap = await resolveClaimedUserIds(
-        app.db,
-        appRow.project_id,
-        rows.map((row) => row.user_id)
-      );
+        const claimedMap = await resolveClaimedUserIds(
+          db,
+          appRow.project_id,
+          rows.map((row) => row.user_id)
+        );
 
-      const valid: Array<typeof events.$inferInsert> = [];
-      for (const row of rows) {
-        if (row.client_event_id && existingIds.has(row.client_event_id)) {
-          continue;
+        const valid: Array<typeof events.$inferInsert> = [];
+        for (const row of rows) {
+          if (row.client_event_id && existingIds.has(row.client_event_id)) {
+            continue;
+          }
+          const resolved = row.user_id ? claimedMap.get(row.user_id) : undefined;
+          valid.push(resolved ? { ...row, user_id: resolved } : row);
         }
-        const resolved = row.user_id ? claimedMap.get(row.user_id) : undefined;
-        valid.push(resolved ? { ...row, user_id: resolved } : row);
-      }
+
+        if (valid.length > 0) await db.insert(events).values(valid);
+        return { valid, claimedMap };
+      };
+
+      // Web keys only: a page that unloads while a send is in flight sends the
+      // same events again, and both requests can pass the duplicate check before
+      // either one inserts. The lock makes check and insert atomic per session.
+      // Every other key keeps the path without a transaction or a lock, so the
+      // traffic of the released SDKs does not change.
+      const { valid, claimedMap } =
+        webClientKey && clientEventIds.length > 0
+          ? await app.db.transaction(async (tx) => {
+              await lockEventSessions(tx, app_id, rows.map((row) => row.session_id));
+              return insertNewEvents(tx);
+            })
+          : await insertNewEvents(app.db);
 
       if (valid.length > 0) {
-        await app.db.insert(events).values(valid);
         await dualWriteSpecializedEvents(app.db, valid, api_key_id, request.log);
         await upsertAppUsers(app.db, valid, appRow.project_id, app_id, appRow.platform, request.log);
 
