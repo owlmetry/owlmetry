@@ -58,9 +58,9 @@ Accept a batch of events for a specific app.
 |-------|------|----------|-------------|
 | `message` | string | Yes | Event name or description. |
 | `level` | string | Yes | One of: `info`, `debug`, `warn`, `error`. |
-| `session_id` | string | Yes | UUID generated per SDK session. |
-| `client_event_id` | string | No | UUID for deduplication. Events with duplicate IDs (within 48h) are silently skipped. |
-| `user_id` | string | No | User identifier. Anonymous IDs use `owl_anon_` prefix. |
+| `session_id` | string | Yes | UUID generated per SDK session, in the 36-character form with hyphens. |
+| `client_event_id` | string | No | UUID for deduplication, in the same form. Events with duplicate IDs (within 48h) are silently skipped. |
+| `user_id` | string | No | User identifier, at most 255 characters. Anonymous IDs use `owl_anon_` prefix. |
 | `source_module` | string | No | Module or class that emitted the event. |
 | `screen_name` | string | No | Current screen/page name. |
 | `custom_attributes` | object | No | Key-value string pairs. Values truncated to 200 characters. |
@@ -72,6 +72,7 @@ Accept a batch of events for a specific app.
 | `build_number` | string | No | Build number. |
 | `device_model` | string | No | Device model identifier. |
 | `locale` | string | No | User locale (e.g., `en_US`). |
+| `preferred_language` | string | No | Language the user prefers (e.g., `en-US`), which can differ from `locale`. |
 | `is_dev` | boolean | No | Whether this event is from a development build. Default `false`. |
 | `timestamp` | string | No | ISO 8601 timestamp. Defaults to server time if omitted. |
 
@@ -86,11 +87,51 @@ Accept a batch of events for a specific app.
 
 ### Validation rules
 
-- **Batch size:** Maximum 100 events per request.
-- **Timestamps:** Must be valid ISO 8601. Cannot be more than 5 minutes in the future or more than 30 days in the past.
-- **Custom attributes:** Values are strings, truncated to 200 characters.
-- **Deduplication:** Events with a `client_event_id` that matches an existing event (within the last 48 hours) are silently skipped.
-- **Bundle ID:** For non-backend apps, the `bundle_id` in the request must match the app's registered bundle_id exactly.
+These problems fail the whole request:
+
+- **Batch size:** An empty or missing `events` array, or more than 100 events, returns `400`.
+- **Bundle ID:** For non-backend apps, the `bundle_id` in the request must match the app's registered bundle_id exactly. A missing value returns `400`, another value returns `403`.
+
+All other problems affect one event only. The server rejects that event, stores the rest of the batch, and returns `200`. An event is rejected when:
+
+- It is not a JSON object.
+- `message` is missing, empty, or not a string.
+- `level` is missing or is not in the list above.
+- `session_id` is missing or is not a UUID.
+- `client_event_id` is present and is not a UUID.
+- `user_id` is present and is not a string of at most 255 characters. A number is accepted and stored as text.
+- `custom_attributes` is present and is not an object.
+- `environment` is not allowed for the app's platform.
+- `timestamp` is not valid ISO 8601, is more than 5 minutes in the future, or is more than 30 days in the past.
+
+For `client_event_id`, `user_id`, and `custom_attributes`, `null` and an empty string count as absent.
+
+**Deduplication:** Events with a `client_event_id` that matches an existing event (within the last 48 hours) are silently skipped. They count neither as accepted nor as rejected. The comparison ignores letter case.
+
+### Cleaning and clipping
+
+The server repairs these values and stores the event:
+
+- NUL characters (U+0000) and unpaired surrogates are removed from all text, including attribute keys. An unpaired surrogate is half of an emoji that was cut in two.
+- Custom attribute values are converted to strings and cut to 200 characters. `_error_stack` can have 16000.
+- An `is_dev` value other than `true` or `"true"` is stored as `false`.
+- Longer values in these fields are cut to the limit:
+
+| Field | Maximum characters |
+|-------|--------------------|
+| `screen_name` | 255 |
+| `device_model` | 100 |
+| `os_version`, `app_version`, `sdk_name`, `sdk_version`, `build_number` | 50 |
+| `preferred_language` | 35 |
+| `locale` | 20 |
+
+### Limits for web apps
+
+The client key of a `web` app is public, so its events have tighter limits. An event is rejected when it has:
+
+- A `message` longer than 2000 characters.
+- More than 64 custom attributes.
+- A custom attribute key longer than 64 characters.
 
 ### Server-derived fields
 
@@ -103,6 +144,35 @@ Some event fields are populated by the server and cannot be sent by the SDK. Any
 ### Gzip compression
 
 The endpoint accepts gzip-compressed request bodies. Set the `Content-Encoding: gzip` header. Both the compressed input and the decompressed output are limited to 1 MiB each. The compressed size is enforced via `Content-Length` check; the decompressed size is enforced during streaming decompression to prevent gzip bomb attacks (HTTP 413 if exceeded). The Swift SDK compresses payloads automatically.
+
+### Browsers and CORS
+
+A page on any origin can call the endpoints that the browser SDK needs. You do not register the origin of your site.
+
+| Method | Path |
+|--------|------|
+| `POST` | `/v1/ingest` |
+| `POST` | `/v1/identity/claim` |
+| `POST` | `/v1/identity/properties` |
+| `POST` | `/v1/feedback` |
+| `GET` | `/v1/questionnaires/:slug` |
+| `POST` | `/v1/questionnaires/:slug/responses` |
+| `POST` | `/v1/questionnaires/dismiss` |
+| `POST` | `/v1/ingest/attachment` |
+| `PUT` | `/v1/ingest/attachment/:id` |
+
+For these endpoints the server answers a foreign origin as follows:
+
+- `Access-Control-Allow-Origin` is `*`, without `Access-Control-Allow-Credentials`. Browsers therefore refuse the response to a request that includes cookies. Authenticate with the client key in the `Authorization` header.
+- A request can send the headers `Authorization`, `Content-Type`, `Content-Encoding`, and `X-Owl-User-Id`.
+- A script can read the response headers `Retry-After` and `Date`. Error responses carry the CORS headers too, so a script can read their status and body.
+- A browser can cache a preflight response for up to 24 hours (`Access-Control-Max-Age: 86400`).
+
+Write the path exactly as in the table, without a trailing slash or percent-encoded characters. Otherwise the response has no `Access-Control-Allow-Origin` header.
+
+Every other endpoint is closed to foreign origins. Only the dashboard origins in [`CORS_ORIGINS`](/docs/self-hosting/configuration#cors) can call those from a browser, with cookies.
+
+CORS does not protect a client key. Anyone can read the key of a web app in the page source and use it outside a browser, and the server does not compare the `Origin` header with the app. The [limits for web client keys](/docs/api-reference#web-client-keys) bound what such a caller can do.
 
 ### Dual-write behavior
 

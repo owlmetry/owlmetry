@@ -36,6 +36,24 @@ A web app can still resume and submit the drafts that it saved itself.
 
 **Tip:** put your most important questions first. Users who quit halfway still leave you with their high-signal answers.
 
+### Calling the endpoints directly
+
+These details matter when you call the endpoints without an SDK:
+
+- **User id of the fetch.** `GET /v1/questionnaires/:slug` takes the user id from the `X-Owl-User-Id` header or from the `user_id` query parameter. The header wins when both are present. Percent-encode its value, for example with `encodeURIComponent`. Prefer the header: user ids are often email addresses, and URLs end up in access logs. A header value with a bad encoding, or with more than 255 characters after decoding, returns `400` with `{ "error": "invalid user id" }`.
+- **Removing an answer.** `POST /v1/questionnaires/:slug/responses` merges `answers` into the saved draft. A question that you omit keeps its saved answer. A question that you set to `null` loses it. On the final call (`is_complete: true`), the server removes these answers before it checks the required questions.
+
+```json
+{
+  "bundle_id": "app.example.com",
+  "user_id": "user_42",
+  "answers": { "q_rating": 4, "q_takeaway": null },
+  "is_complete": false
+}
+```
+
+A page on any origin can call these endpoints. See [Browsers and CORS](/docs/api-reference/ingest#browsers-and-cors).
+
 ## Question types
 
 V1 supports five question types, all configured in the JSON schema:

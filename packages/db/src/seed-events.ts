@@ -183,8 +183,8 @@ const DEVICE_PROFILES: DeviceProfile[] = [
   { environment: "android", os_version: "15", device_model: "Pixel 9 Pro", locale: "en_US" },
   { environment: "android", os_version: "14", device_model: "Samsung Galaxy S24", locale: "ko_KR" },
   { environment: "android", os_version: "14", device_model: "OnePlus 12", locale: "en_IN" },
-  { environment: "web", os_version: "Chrome 132", device_model: "Desktop", locale: "en_US" },
-  { environment: "web", os_version: "Safari 18.3", device_model: "Desktop", locale: "en_US" },
+  { environment: "web", os_version: "macOS 14.5", device_model: "Chrome 132 (Desktop)", locale: "en_US" },
+  { environment: "web", os_version: "macOS 14.5", device_model: "Safari 18 (Desktop)", locale: "en_US" },
 ];
 
 const APP_VERSIONS = ["1.0.0", "1.0.1", "1.1.0", "1.2.0"];

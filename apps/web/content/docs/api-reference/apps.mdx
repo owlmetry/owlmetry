@@ -93,7 +93,7 @@ Create a new app within a project. A client API key is automatically generated a
 |-------|------|----------|-------------|
 | `name` | string | Yes | Display name for the app. |
 | `platform` | string | Yes | One of: `apple`, `android`, `web`, `backend`. |
-| `bundle_id` | string | Conditional | Required for non-backend platforms. Immutable after creation. |
+| `bundle_id` | string | Conditional | Required for non-backend platforms. Whitespace around the value is removed. Immutable after creation. |
 | `project_id` | string | Yes | The project this app belongs to. Team is derived from the project. |
 
 ### Platform notes

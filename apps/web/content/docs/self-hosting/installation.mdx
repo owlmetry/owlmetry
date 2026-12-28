@@ -59,6 +59,8 @@ OWLMETRY_ATTACHMENTS_SIGNING_SECRET=<random-hex-string, must differ from JWT_SEC
 OWLMETRY_ATTACHMENTS_INTERNAL_URI=/_attachments/
 ```
 
+`CORS_ORIGINS` is the address of your dashboard. Do not add the sites that use the browser SDK: its endpoints accept [any origin](/docs/self-hosting/configuration#cors).
+
 Generate the secrets:
 
 ```bash

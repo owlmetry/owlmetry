@@ -13,7 +13,7 @@ The API server auto-loads `.env` via dotenv on startup. The web dashboard reads 
 |----------|-------------|
 | `DATABASE_URL` | PostgreSQL connection string. Format: `postgresql://user:password@host:5432/dbname`. The setup script prints this value after creating the database. |
 | `JWT_SECRET` | Random string used to sign JWT tokens. Generate with `openssl rand -base64 48`. Must be kept secret. Changing this value invalidates all existing sessions. |
-| `CORS_ORIGINS` | Allowed origin for cross-origin requests from the web dashboard. Set to your dashboard URL (e.g., `https://yourdomain.com`). |
+| `CORS_ORIGINS` | Comma-separated origins of the web dashboard, the only origins with full access to the API from a browser. Set to your dashboard URL (e.g., `https://yourdomain.com`). Do not add the sites that you track. See [CORS](#cors). |
 | `COOKIE_DOMAIN` | Cookie domain for cross-subdomain authentication. Set to `.yourdomain.com` (note the leading dot) so the auth cookie is shared between `yourdomain.com` and `api.yourdomain.com`. Required when the API and dashboard are on different subdomains. |
 | `OWLMETRY_ATTACHMENTS_SIGNING_SECRET` | **Required in production.** Random string used to sign attachment download URLs. Generate with `openssl rand -hex 32`. Must differ from `JWT_SECRET`. Outside production, falls back to `JWT_SECRET` so local dev just works. |
 
@@ -39,6 +39,7 @@ The API server auto-loads `.env` via dotenv on startup. The web dashboard reads 
 | `CLIENT_IP_HEADER` | (empty) | Request header that carries the visitor's address, for per-visitor rate limits of web apps. One of `cf-connecting-ip`, `x-real-ip`, `true-client-ip`, `fly-client-ip`. Set it only as described in [Client IP and rate limits](#client-ip-and-rate-limits). |
 | `TRUSTED_PROXY_PEERS` | `127.0.0.1,::1,::ffff:127.0.0.1` | Comma-separated addresses of the reverse proxies that may set `CLIENT_IP_HEADER`. Replaces the default list. Exact addresses only, no CIDR ranges. |
 | `RATE_LIMIT_WEB_KEY_MULTIPLIER` | `10` | Total rate limit of one web client key, as a multiple of the normal per-key limit (100 burst, 10 per second). Values are clamped to 1-100. |
+| `BROWSER_SDK_CORS_ENABLED` | `true` | Lets pages on any origin call the browser SDK endpoints. Set to `false` to close them. See [CORS](#cors). |
 
 ## Example `.env` file
 
@@ -103,6 +104,21 @@ When `MAX_DATABASE_SIZE_GB` is set to a positive value:
 4. If only the current month's partition remains and the database is still over the limit, row-level deletion is used as a fallback.
 
 Set this to a value safely below your disk capacity (e.g., `8` for a 25 GB disk) to prevent the server from running out of storage.
+
+## CORS
+
+The API server sets all CORS headers itself. It has two policies:
+
+| Origin | Endpoints | Cookies |
+|--------|-----------|---------|
+| Listed in `CORS_ORIGINS` | All | Allowed |
+| Any other origin | The [nine browser SDK endpoints](/docs/api-reference/ingest#browsers-and-cors) only | Not allowed |
+
+`CORS_ORIGINS` is for the dashboard only. Do not add the sites that use the browser SDK: they work without it, and a listed origin gets access to every endpoint, with cookies. Write each origin with its scheme and without a path, and separate several origins with commas. `*` is ignored.
+
+The SDK endpoints accept any origin because they authenticate with a client key and never with a cookie from another site. To close them, set `BROWSER_SDK_CORS_ENABLED=false` and restart the API server. Browser SDKs on other origins then cannot send data. The dashboard, the mobile SDKs, and the backend SDKs keep working.
+
+Do not add `Access-Control-*` headers or `OPTIONS` handling to nginx. See [CORS behind nginx](/docs/self-hosting/deployment#cors).
 
 ## Client IP and rate limits
 

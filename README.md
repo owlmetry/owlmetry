@@ -151,10 +151,12 @@ pnpm test:coverage     # Server tests with code coverage reporting
 
 See the [self-hosting guide](https://owlmetry.com/docs/self-hosting) for the full walkthrough — covers system dependencies, PostgreSQL, nginx, pm2, SSL, Cloudflare, firewall, attachments storage, and maintenance.
 
-All settings are environment variables; [`.env.example`](.env.example) and the [configuration reference](https://owlmetry.com/docs/self-hosting/configuration) list them. These optional ones tune the rate limits of web apps, whose client keys are public:
+All settings are environment variables; [`.env.example`](.env.example) and the [configuration reference](https://owlmetry.com/docs/self-hosting/configuration) list them. These control browser access and the rate limits of web apps, whose client keys are public:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `CORS_ORIGINS` | `http://localhost:3000` | Dashboard origins, comma-separated. Do not add sites that use the browser SDK. |
+| `BROWSER_SDK_CORS_ENABLED` | `true` | Lets pages on any origin call the [browser SDK endpoints](https://owlmetry.com/docs/api-reference/ingest#browsers-and-cors), without cookies. `false` closes them. |
 | `CLIENT_IP_HEADER` | (empty) | Header that carries the visitor's address, for per-visitor limits. Set it only with a [safe proxy setup](https://owlmetry.com/docs/self-hosting/configuration#client-ip-and-rate-limits). |
 | `TRUSTED_PROXY_PEERS` | loopback | Comma-separated addresses of the proxies that may set that header. |
 | `RATE_LIMIT_WEB_KEY_MULTIPLIER` | `10` | Total limit of one web client key, as a multiple of 100 burst / 10 per second (1-100). |

@@ -117,6 +117,26 @@ async function main() {
     name: "Demo API Server Client Key", created_by: user.id, permissions: ["events:write"],
   });
 
+  // --- Demo web app ---
+  const webAppKey = "owl_client_web_00000000000000000000000000000000000000000000";
+
+  let [webApp] = await db.select().from(apps).where(and(eq(apps.project_id, project.id), eq(apps.name, "Demo Web App")));
+  if (!webApp) {
+    [webApp] = await db.insert(apps).values({
+      team_id: team.id,
+      project_id: project.id,
+      name: "Demo Web App",
+      platform: "web",
+      bundle_id: "localhost",
+    }).returning();
+  }
+  console.log(`  Web:     ${webApp.name} (${webApp.id})`);
+
+  await ensureApiKey(db, webAppKey, {
+    key_type: "client", app_id: webApp.id, team_id: team.id,
+    name: "Demo Web Client Key", created_by: user.id, permissions: ["events:write", "users:write"],
+  });
+
   // --- Seed demo events (always fresh) ---
   const session1 = crypto.randomUUID();
   const session2 = crypto.randomUUID();
@@ -262,6 +282,7 @@ async function main() {
   console.log("\nSeed complete!");
   console.log(`  Client Key: ${clientKey}`);
   console.log(`  Server Key: ${serverAppKey}`);
+  console.log(`  Web Key:    ${webAppKey}`);
   console.log(`  Agent Key:  ${agentKey}`);
   console.log(`  Events:     ${seedEvents.length + serverEvents.length} demo events inserted`);
   console.log("\nRe-run safely at any time — existing data is preserved, fresh events are added.");
