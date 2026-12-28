@@ -52,8 +52,9 @@ The URL in an error can hold a secret. The SDK therefore cleans every URL in the
 - The query and the user info (`user:password@`) are removed.
 - A fragment with `=` or `&` is removed, for example `#access_token=…`. The path of a hash router stays, for example `#/orders`.
 - The path stays as it is. IDs and tokens in it are not masked.
+- An address that starts with `//` is cleaned in the same way. A path that starts with `/` is cleaned only when its query has a `=`, for example `/reset?token=…`, because other texts have a slash and a question mark too. Other relative addresses, such as `reset?token=…`, stay as they are.
 
-This holds for caught values and for [automatic error capture](#automatic-error-capture). A message or an attribute that you write yourself is sent as it is.
+This holds for caught values and for [automatic error capture](#automatic-error-capture). It includes the text and the file address that the browser reports for an uncaught error without an error object. Texts that you write yourself are sent as they are: messages, attributes, and the error that you pass to [`operation.fail()`](/docs/sdks/browser/metrics).
 
 ## Method Signature
 
@@ -163,7 +164,7 @@ try {
 - A file has at most 10 MiB.
 - At most 20 files and 40 MiB wait for their upload at one time, including the file that is uploaded at the moment. The SDK skips a file above that limit and still sends its event. With `debug: true`, the console tells this.
 - The page must be served over HTTPS or from `localhost`, because the browser offers the needed checksum only there.
-- Attachments need [consent](/docs/sdks/browser/privacy-compliance). While it is pending, files are skipped and do not wait for the decision. An opt-out ends the uploads that still run.
+- Attachments need [consent](/docs/sdks/browser/privacy-compliance). While it is pending, files are skipped and do not wait for the decision. An opt-out ends the uploads that still run, also after `Owl.shutdown()`.
 - Files are in memory only. A file that is not uploaded when the page closes is lost. Its event is still sent.
 - The [quotas](/docs/concepts/attachments#quotas-and-limits) of the project and the user apply. A refused file never affects the event or your page.
 

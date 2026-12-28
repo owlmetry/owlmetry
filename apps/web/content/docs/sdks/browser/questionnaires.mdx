@@ -15,6 +15,8 @@ Create a questionnaire with a slug first, in the [dashboard](/dashboard/question
 
 Do not use the slug `count`. The API has another endpoint at that address, so the SDK cannot fetch such a questionnaire.
 
+Do not use the question IDs `constructor` and `__proto__`. The server accepts them, but the Web SDK refuses the whole questionnaire, because every JavaScript object already has these names.
+
 Questionnaires need [consent](/docs/sdks/browser/privacy-compliance), because each answer carries the ID of the visitor.
 
 ## Show It Automatically
@@ -66,10 +68,10 @@ The promise resolves when the dialog closes. It never rejects:
 | `status` | Meaning |
 |----------|---------|
 | `submitted` | The answers are stored. `receipt` has `id`, `createdAt`, and `wasSubmitted`. |
-| `cancelled` | The visitor closed the dialog, your page removed it, or the [user changed](#when-the-visitor-or-the-page-changes). |
+| `cancelled` | The visitor closed the dialog, your page removed it, or the [user changed or the SDK was stopped](#when-the-visitor-or-the-page-changes). |
 | `dismissed` | The visitor wants to see no questionnaire again. |
 | `ineligible` | The visitor may not answer. `reason` is `already_responded`, `globally_dismissed`, or `inactive`. |
-| `unavailable` | Nothing was shown: the SDK is not configured, consent is missing, the questionnaire could not be fetched, the user logged out while it loaded, the browser has no modal dialogs, or another dialog of the SDK is open. The console tells which. |
+| `unavailable` | Nothing was shown: the SDK is not configured, consent is missing, the questionnaire could not be fetched, the user logged out or the SDK was stopped while it loaded, the browser has no modal dialogs, or another dialog of the SDK is open. The console tells which. |
 
 `ineligible` can also come after the dialog was open. This happens when the visitor submitted the questionnaire in another tab, or went on in a mobile app, and the server therefore refuses the answers.
 
@@ -88,6 +90,7 @@ Escape closes the dialog like Cancel does. The draft stays.
 
 - **The user logs out, or another user is set, while the dialog is open.** The next step ends the questionnaire with an error page. A step is Next, Submit, Back, the button that starts the questionnaire, or the confirmation of **Don't ask again**. Nothing is sent or recorded for the next visitor, and the outcome is `cancelled`. A logout in another tab has the same effect. A login does not end the dialog.
 - **The user logs out while the questionnaire loads.** No dialog opens. `presentQuestionnaire()` resolves with `unavailable`, and `autoPresentQuestionnaire()` checks again at the next return to the page.
+- **Your page calls `Owl.shutdown()`, or `Owl.configure()` with another endpoint, key, or bundle ID.** This has the same effect as a logout, also when the SDK runs again by then. An open questionnaire ends at the next step with the error page, and the outcome is `cancelled`. A questionnaire that still loads does not open, and `presentQuestionnaire()` resolves with `unavailable`.
 - **The visitor denies consent while the questionnaire loads.** No dialog opens, and `presentQuestionnaire()` resolves with `unavailable`.
 - **The visitor denies consent while the dialog is open.** The dialog stays open. Next goes on without saving, and Submit shows that consent is missing. Nothing is sent.
 - **Your page removes the dialog**, for example with its whole `<body>`. The dialog counts as closed. The outcome is `cancelled`, or the result of a submit that was on its way.
@@ -200,7 +203,7 @@ The calls reject with an `OwlError`. Compare its `code`:
 | `invalid_input` | The slug has a wrong form, or a required question has a type that this version does not know. |
 | `invalid_answers` | An answer does not fit its question, or a required answer is missing. |
 | `network_error`, `timeout` | The server did not answer. |
-| `server_error` | Any other answer. See `status` and `body` of the error. |
+| `server_error` | Any other answer. See `status` and `body` of the error. `fetchQuestionnaire()` also rejects with it when a question has the ID [`constructor` or `__proto__`](#prerequisite). The ready-made dialog then does not open, and its outcome is `unavailable`. |
 
 A `server_error` with the status `409` means that the response is closed for your site: the visitor submitted it already, or went on in a mobile app. Do not try again.
 

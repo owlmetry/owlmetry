@@ -51,14 +51,18 @@ The stub knows only the calls that return nothing. Use `startOperation()`, `flus
 
 ### Subresource Integrity
 
-With an `integrity` attribute, the browser runs the file only when its content is the one you checked. The [release notes](https://github.com/owlmetry/owlmetry-browser/releases) list the hash of each release. You can also compute it for the version and the file that you load:
+With an `integrity` attribute, the browser runs the file only when its content is the one you checked. Compute the hash for the version and the file that you load:
 
 ```bash
 curl -fsSL "https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js" -o /tmp/owlmetry.iife.js \
   && openssl dgst -sha384 -binary /tmp/owlmetry.iife.js | openssl base64 -A
 ```
 
-When the download fails, the command shows an error and no hash. Put `sha384-` in front of the result and use it as the value of the `integrity` attribute of the second script tag. Update it with each new version.
+When the download fails, the command shows an error and no hash. Put `sha384-` in front of the result.
+
+The [release notes](https://github.com/owlmetry/owlmetry-browser/releases) on GitHub list the `sha384-…` value of each script file from the build in CI. **The two values must be equal.** When they are not, do not use the file.
+
+Use the value as the `integrity` attribute of the second script tag. Update it with each new version.
 
 ## The Ingest Host
 

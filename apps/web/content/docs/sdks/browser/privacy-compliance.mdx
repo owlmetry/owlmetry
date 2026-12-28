@@ -47,6 +47,8 @@ The state at the start is the first of these that exists:
 3. The Global Privacy Control signal, with `respectGlobalPrivacyControl: true`. It counts as `"denied"`
 4. The option `consent`, or `"granted"` without the option
 
+A decision that the visitor makes [after `Owl.shutdown()`](#consent-after-shutdown) comes before all of these at the next `configure()` on the same page.
+
 ## Consent API
 
 | Call | Effect |
@@ -54,12 +56,12 @@ The state at the start is the first of these that exists:
 | `Owl.setConsent("granted")`, `Owl.optIn()` | Stores the decision and starts the recording. |
 | `Owl.setConsent("denied")`, `Owl.optOut()` | Stores the decision, stops the recording, and removes the queued events and all IDs from this browser. |
 | `Owl.optOut({ clearIdentity: false })` | The same, but the anonymous ID, the user, and the session stay for a later opt-in. |
-| `Owl.consent` | The current state. |
+| `Owl.consent` | The current state. It is different [after `Owl.shutdown()`](#consent-after-shutdown). |
 
 The SDK stores the decision in `localStorage`, and it applies in all open tabs of the site at once. A page that the visitor opens again with the Back button takes it over too.
 
 - `setConsent()`, `optIn()`, and `optOut()` also work before `configure()`. They are always kept, also when the limit of 100 early calls is reached.
-- An opt-out also ends what a stopped SDK still sends, including files. See [Flush and shutdown](/docs/sdks/browser/configuration#flush-and-shutdown).
+- They also count [after `Owl.shutdown()`](#consent-after-shutdown).
 - After an opt-out and a new opt-in on the same page, the current automatic [screen](/docs/sdks/browser/screen-tracking) is recorded again.
 
 **With `persistence: "memory"`, the SDK stores no decision.** The same is true when the browser blocks storage. An opt-out then ends with the page, and the next page load records again. Save the choice yourself, for example in the account settings or in your own cookie, and pass it on every `configure()`: `consent: savedChoice ?? "granted"`.
@@ -74,6 +76,17 @@ document.querySelector("#analytics-switch")!.addEventListener("change", (event) 
 ```
 
 **An opt-out deletes nothing on the server.** The client key is public, so there is no call that erases the stored data of a visitor. Answer such requests on the server side. Without a request, events are deleted after the [retention](/docs/concepts/projects-and-apps#data-retention) of the project.
+
+### Consent after Shutdown
+
+`setConsent()`, `optIn()`, and `optOut()` also count after [`Owl.shutdown()`](/docs/sdks/browser/configuration#flush-and-shutdown):
+
+- The decision is stored for the next page load and for the other tabs. With `persistence: "memory"`, it counts only until the page closes.
+- An opt-out ends the last sends and the file uploads of the stopped SDK.
+- A grant does not start the SDK again, and it sends nothing.
+- The next `Owl.configure()` on this page starts with the decision, whatever its option `consent` says, and also when it is for another app. Only a newer decision from another tab replaces it.
+
+After `Owl.shutdown()`, `Owl.consent` returns the decision that was made since then. Without one it returns `"pending"`, also when the visitor decided before the shutdown. It is right again after the next `configure()`.
 
 ## What the SDK Stores
 

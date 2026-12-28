@@ -150,9 +150,9 @@ await Owl.flush(); // sends the queued events now
 await Owl.shutdown(); // sends them and stops the SDK until the next configure()
 ```
 
-Neither call rejects. After `shutdown()`, all calls do nothing until the next `configure()`.
+Neither call rejects. After `shutdown()`, all calls except the [consent calls](/docs/sdks/browser/privacy-compliance#consent-after-shutdown) do nothing until the next `configure()`.
 
-`shutdown()` does not wait for [files](/docs/sdks/browser/events#file-attachments): their upload goes on after it. An opt-out ends everything that the stopped SDK still sends. It can come from another tab, or from the next `configure()` with the same endpoint and bundle ID: with `consent: "denied"`, or with `Owl.optOut()` after it.
+`shutdown()` does not wait for [files](/docs/sdks/browser/events#file-attachments): their upload goes on after it. An opt-out ends everything that the stopped SDK still sends, including files. Call `Owl.optOut()` for this, also when no `configure()` followed. An opt-out in another tab has the same effect, and so has one after the next `configure()` with the same endpoint and bundle ID.
 
 ## Next Steps
 
