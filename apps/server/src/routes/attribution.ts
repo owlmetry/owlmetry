@@ -8,7 +8,6 @@ import {
   type SubmitAppleSearchAdsAttributionResponse,
 } from "@owlmetry/shared";
 import { requirePermission } from "../middleware/auth.js";
-import { createRateLimit } from "../middleware/rate-limit.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
 import { resolveProjectIdFromApp } from "../utils/project.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
@@ -33,7 +32,9 @@ export async function attributionRoutes(app: FastifyInstance) {
     Body: SubmitAppleSearchAdsAttributionRequest;
   }>(
     "/identity/attribution/:source",
-    { preHandler: [requirePermission("users:write"), createRateLimit("identity")] },
+    // No rate limit: shipped Swift SDKs take any 4xx as a permanent rejection of
+    // the token, so one 429 would lose the attribution of that install for good.
+    { preHandler: [requirePermission("users:write")] },
     async (request, reply) => {
       const auth = request.auth;
       // Only the Swift SDK captures attribution. Any other client key (a web

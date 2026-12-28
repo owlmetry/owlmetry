@@ -32,7 +32,7 @@ The client key of a `web` app is public, so its drafts are app-scoped. When the 
 - `GET /v1/questionnaires/:slug` returns `eligible: false, reason: "already_responded"` and never the saved answers. With `force=true` it returns the questionnaire without `in_progress`.
 - `POST /v1/questionnaires/:slug/responses` returns `409` with `reason: "already_responded"` and does not change the response.
 
-A web app can still resume and submit the drafts that it saved itself.
+A web app can still resume and submit a draft that it started, as long as no other app has saved into it. When a mobile or backend app saves into a web draft, the draft moves to that app. A user can therefore start on the web and finish on mobile, but not go back to the web: from then on, the web app gets the `already_responded` answers above.
 
 **Tip:** put your most important questions first. Users who quit halfway still leave you with their high-signal answers.
 

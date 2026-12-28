@@ -25,6 +25,9 @@ export const MAX_USER_ID_LENGTH = 255;
 /** Bounds `app_users.claimed_from`, which every ingest with an anonymous id scans. */
 const MAX_CLAIMED_FROM_ENTRIES = 1000;
 
+/** Lower, because a web client key is public: it must not use up the room that the claims of mobile apps need. */
+const MAX_CLAIMED_FROM_ENTRIES_WEB = 500;
+
 /** The Swift SDK sends the UUID in upper case. */
 const ANON_ID_REGEX = /^owl_anon_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -79,6 +82,8 @@ export async function identityRoutes(app: FastifyInstance) {
           .send({ error: "Client key must be scoped to an app" });
       }
 
+      const maxClaimedFrom = isWebClientKey(auth) ? MAX_CLAIMED_FROM_ENTRIES_WEB : MAX_CLAIMED_FROM_ENTRIES;
+
       // Resolve project_id and all sibling app IDs in one query
       const project_id = await resolveProjectIdFromApp(app, app_id);
       if (!project_id) {
@@ -120,7 +125,7 @@ export async function identityRoutes(app: FastifyInstance) {
         if (existingRealUserRow?.claimed_from?.includes(anonymous_id)) {
           return -1; // sentinel: already claimed
         }
-        if ((existingRealUserRow?.claimed_from?.length ?? 0) >= MAX_CLAIMED_FROM_ENTRIES) {
+        if ((existingRealUserRow?.claimed_from?.length ?? 0) >= maxClaimedFrom) {
           throw new ClaimLimitError();
         }
 
@@ -321,7 +326,7 @@ export async function identityRoutes(app: FastifyInstance) {
                     WHEN NOT EXISTS (
                       SELECT 1 FROM jsonb_array_elements_text(${appUsers.claimed_from}) elt
                       WHERE elt = ${anonymous_id}
-                    ) AND jsonb_array_length(${appUsers.claimed_from}) < ${MAX_CLAIMED_FROM_ENTRIES}
+                    ) AND jsonb_array_length(${appUsers.claimed_from}) < ${maxClaimedFrom}
                       THEN ${appUsers.claimed_from} || ${JSON.stringify([anonymous_id])}::jsonb
                     ELSE ${appUsers.claimed_from}
                   END

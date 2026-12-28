@@ -16,7 +16,7 @@ import type { ChannelAdapter } from "./services/notifications/types.js";
 const app = Fastify({ logger: { serializers: { req: serializeRequestForLog } } });
 
 // Rate limits
-configureRateLimit({ clientIp: config.clientIp, webKeyMultiplier: config.rateLimitWebKeyMultiplier });
+configureRateLimit(config);
 app.log.info(
   config.clientIp.header
     ? `client IP header: ${config.clientIp.header} (trusted peers: ${config.clientIp.trustedPeers.join(", ")})`

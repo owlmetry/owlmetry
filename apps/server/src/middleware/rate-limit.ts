@@ -66,9 +66,10 @@ const buckets = new Map<string, TokenBucket>();
 let clientIpConfig: ClientIpConfig = { header: null, trustedPeers: [] };
 let webKeyMultiplier = DEFAULT_WEB_KEY_MULTIPLIER;
 
-export function configureRateLimit(opts: { clientIp: ClientIpConfig; webKeyMultiplier: number }): void {
-  clientIpConfig = opts.clientIp;
-  webKeyMultiplier = opts.webKeyMultiplier;
+/** Takes the application config as it is, so that a test can cover the path from the environment to the limiter. */
+export function configureRateLimit(config: { clientIp: ClientIpConfig; rateLimitWebKeyMultiplier: number }): void {
+  clientIpConfig = config.clientIp;
+  webKeyMultiplier = config.rateLimitWebKeyMultiplier;
 }
 
 /** Test helper: every caller starts with full buckets again. */
@@ -85,18 +86,20 @@ function webIngestCost(body: unknown): number {
   return Math.max(1, Math.ceil(count / WEB_INGEST_EVENTS_PER_TOKEN));
 }
 
-/** The buckets that a request is charged to, and how much. Exported for tests. */
+/** The buckets that a request is charged to, and how much; no charges means no limit. Exported for tests. */
 export function planRateLimit(request: FastifyRequest, scope: RateLimitScope): RateLimitPlan {
   const auth = request.auth;
+  // Shipped mobile SDKs do not retry a 4xx: a 429 on an identity route would
+  // lose the user properties. So only web client keys are limited there.
+  if (scope === "identity" && auth && !isWebClientKey(auth)) return { per_ip: false, charges: [] };
+
   if (!auth || auth.type === "user") {
     const bucket = auth ? `user:${auth.user_id}` : `ip:${request.ip}`;
     return { per_ip: false, charges: [{ bucket, limit: STANDARD_LIMIT, cost: 1 }] };
   }
 
   if (!isWebClientKey(auth)) {
-    // Identity calls have their own bucket so that they cannot starve ingest.
-    const bucket = scope === "identity" ? `key:${auth.key_id}:identity` : `key:${auth.key_id}`;
-    return { per_ip: false, charges: [{ bucket, limit: STANDARD_LIMIT, cost: 1 }] };
+    return { per_ip: false, charges: [{ bucket: `key:${auth.key_id}`, limit: STANDARD_LIMIT, cost: 1 }] };
   }
 
   // A web client key is public and shared by every visitor of the site: bound
@@ -149,6 +152,7 @@ export function createRateLimit(scope: RateLimitScope) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const now = Date.now();
     const plan = planRateLimit(request, scope);
+    if (plan.charges.length === 0) return;
     reply.header("X-RateLimit-Scope", plan.per_ip ? "key+ip" : "key");
 
     // Check every bucket before a token is taken: a throttled visitor must not

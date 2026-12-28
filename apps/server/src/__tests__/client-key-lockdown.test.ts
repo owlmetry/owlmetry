@@ -287,6 +287,25 @@ describe("POST /v1/identity/claim", () => {
     expect((await claim(TEST_WEB_CLIENT_KEY, upper)).statusCode).toBe(200);
   });
 
+  it("stops a web key at 500 linked ids and leaves the rest to other keys", async () => {
+    const linked = Array.from({ length: 499 }, anonId);
+    await insertAppUser(testData.webProjectId, "real-user", { claimedFrom: linked });
+    expect((await claim(TEST_WEB_CLIENT_KEY, anonId())).statusCode).toBe(200);
+    const before = await appUserRow(testData.webProjectId, "real-user");
+    expect(before.claimed_from).toHaveLength(500);
+
+    const res = await claim(TEST_WEB_CLIENT_KEY, anonId());
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual(LIMIT_ERROR);
+    expect(await appUserRow(testData.webProjectId, "real-user")).toEqual(before);
+    expect((await claim(TEST_WEB_CLIENT_KEY, linked[0])).statusCode).toBe(200);
+
+    // The same user can still claim through a mobile app of the project.
+    await sql`UPDATE apps SET project_id = ${testData.webProjectId} WHERE id = ${testData.appId}`;
+    expect((await claim(TEST_CLIENT_KEY, anonId())).statusCode).toBe(200);
+    expect((await appUserRow(testData.webProjectId, "real-user")).claimed_from).toHaveLength(501);
+  });
+
   describe("at the cap of 1000 linked ids", () => {
     const full = Array.from({ length: 1000 }, anonId);
 
@@ -316,20 +335,22 @@ describe("POST /v1/identity/claim", () => {
     });
 
     it.each([
-      [1000, 409],
-      [999, 200],
-    ])("guards the ON CONFLICT branch: %i linked ids -> %i", async (count, status) => {
+      ["apple", 1000, 409, TEST_CLIENT_KEY, "projectId"],
+      ["apple", 999, 200, TEST_CLIENT_KEY, "projectId"],
+      ["web", 500, 409, TEST_WEB_CLIENT_KEY, "webProjectId"],
+      ["web", 499, 200, TEST_WEB_CLIENT_KEY, "webProjectId"],
+    ] as const)("guards the ON CONFLICT branch for a %s key: %i linked ids -> %i", async (_name, count, status, key, project) => {
       const extra = anonId();
       const res = await raceAgainst(
         (tx) => tx`
           INSERT INTO app_users (project_id, user_id, is_anonymous, claimed_from)
-          VALUES (${testData.projectId}, 'real-user', false, ${tx.json(full.slice(0, count))})
+          VALUES (${testData[project]}, 'real-user', false, ${tx.json(full.slice(0, count))})
         `,
-        () => claim(TEST_CLIENT_KEY, extra),
+        () => claim(key, extra),
       );
       expect(res.statusCode).toBe(status);
-      const { claimed_from } = await appUserRow(testData.projectId, "real-user");
-      expect(claimed_from).toHaveLength(1000);
+      const { claimed_from } = await appUserRow(testData[project], "real-user");
+      expect(claimed_from).toHaveLength(status === 200 ? count + 1 : count);
       expect(claimed_from.includes(extra)).toBe(status === 200);
     });
   });
@@ -507,6 +528,60 @@ describe("questionnaires of a user who is active in several apps", () => {
     expect(await storedResponses()).toEqual([{ answers: { q_text: "private" }, submitted_at: null }]);
   });
 
+  /** The web key must neither see nor change the answers that the apple app saved. */
+  async function expectLockedForWeb() {
+    expect((await fetchAs(web)).json()).toEqual({ eligible: false, reason: "already_responded" });
+    const forced = await fetchAs(web, "&force=true");
+    expect(forced.json().eligible).toBe(true);
+    expect(forced.json()).not.toHaveProperty("in_progress");
+    for (const isComplete of [false, true]) {
+      const res = await saveAs(web, "forged", isComplete);
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual(ALREADY_RESPONDED);
+    }
+    expect(await storedResponses()).toEqual([{ answers: { q_text: "private" }, submitted_at: null }]);
+  }
+
+  it("locks a web draft for the web key once another app saves into it", async () => {
+    const seeded = await call("POST", `${url}/responses`, web.key, {
+      bundle_id: web.bundle_id,
+      user_id: "user-1",
+      answers: {},
+      is_complete: false,
+    });
+    expect(seeded.statusCode).toBe(201);
+    expect((await saveAs(apple, "private")).statusCode).toBe(200);
+    expect(await sql`SELECT app_id FROM questionnaire_responses`).toEqual([{ app_id: appleAppId }]);
+
+    await expectLockedForWeb();
+
+    expect((await fetchAs(apple)).json().in_progress.answers).toEqual({ q_text: "private" });
+    expect((await saveAs(apple, "final", true)).json().was_submitted).toBe(true);
+  });
+
+  it("takes over a web draft that was inserted during the other app's first save", async () => {
+    const res = await raceAgainst(
+      (tx) => tx`
+        INSERT INTO questionnaire_responses (questionnaire_id, slug, app_id, project_id, user_id, answers, status)
+        VALUES (${questionnaireId}, 'survey', ${testData.webAppId}, ${testData.webProjectId}, 'user-1', '{}'::jsonb, 'draft')
+      `,
+      () => saveAs(apple, "private"),
+    );
+    expect(res.statusCode).toBe(201);
+    await expectLockedForWeb();
+  });
+
+  it.each([false, true])("stops a web save (is_complete=%s) that races the takeover of its draft", async (isComplete) => {
+    await saveAs(web, "draft");
+    const res = await raceAgainst(
+      (tx) => tx`UPDATE questionnaire_responses SET app_id = ${appleAppId}, answers = '{"q_text": "private"}'::jsonb`,
+      () => saveAs(web, "forged", isComplete),
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual(ALREADY_RESPONDED);
+    expect(await storedResponses()).toEqual([{ answers: { q_text: "private" }, submitted_at: null }]);
+  });
+
   it("lets a web key resume and submit its own draft", async () => {
     await saveAs(web, "draft");
     expect((await fetchAs(web)).json().in_progress.answers).toEqual({ q_text: "draft" });
@@ -519,5 +594,10 @@ describe("questionnaires of a user who is active in several apps", () => {
     await saveAs(android, "draft");
     expect((await fetchAs(apple)).json().in_progress.answers).toEqual({ q_text: "draft" });
     expect((await saveAs(apple, "final", true)).statusCode).toBe(200);
+    // Only a web draft moves: the response stays attributed to the app that started it.
+    const [row] = await sql`
+      SELECT platform FROM questionnaire_responses JOIN apps ON apps.id = questionnaire_responses.app_id
+    `;
+    expect(row.platform).toBe("android");
   });
 });

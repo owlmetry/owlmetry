@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { apps, questionnaires, questionnaireResponses, appUsers } from "@owlmetry/db";
 import {
   ALLOWED_ENVIRONMENTS_FOR_PLATFORM,
@@ -68,6 +69,19 @@ async function isUserGloballyDismissed(
  */
 function isResponseLockedForCaller(auth: AuthContext, callerAppId: string, responseAppId: string): boolean {
   return isWebClientKey(auth) && responseAppId !== callerAppId;
+}
+
+/**
+ * `app_id` of a draft after a save by `callerAppId`. A draft of a web app moves
+ * to the app that saves into it; otherwise the web key could still read those
+ * answers. A web key reaches only its own drafts, so for it nothing changes.
+ * Drafts of other apps keep their app. Evaluated in the UPDATE itself, so a
+ * concurrent save cannot make it stale.
+ */
+function responseAppIdAfterSave(callerAppId: string): SQL {
+  return sql`CASE WHEN EXISTS (
+    SELECT 1 FROM ${apps} WHERE ${apps.id} = ${questionnaireResponses.app_id} AND ${apps.platform} = 'web'
+  ) THEN ${callerAppId}::uuid ELSE ${questionnaireResponses.app_id} END`;
 }
 
 export async function questionnaireIngestRoutes(app: FastifyInstance) {
@@ -480,6 +494,10 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
       const schemaSnapshot = isComplete ? structuredClone(schema) : null;
       const prevSubmittedAt = existing?.submitted_at ?? null;
 
+      // Repeats isResponseLockedForCaller inside the writes: another app can
+      // save into the row, and take it over, after the SELECT above.
+      const notLockedForCaller = isWebClientKey(auth) ? eq(questionnaireResponses.app_id, appRow.id) : undefined;
+
       let responseRow: { id: string; created_at: Date; submitted_at: Date | null } | null = null;
 
       if (existing) {
@@ -489,6 +507,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         const [updated] = await app.db
           .update(questionnaireResponses)
           .set({
+            app_id: responseAppIdAfterSave(appRow.id),
             answers: answersToPersist,
             ...(isComplete
               ? {
@@ -514,6 +533,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             and(
               eq(questionnaireResponses.id, existing.id),
               isNull(questionnaireResponses.submitted_at),
+              notLockedForCaller,
             ),
           )
           .returning({
@@ -522,8 +542,9 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             submitted_at: questionnaireResponses.submitted_at,
           });
         if (!updated) {
-          // The row was flipped to submitted by a concurrent request between
-          // our SELECT and our UPDATE. Treat as already_responded.
+          // Between our SELECT and our UPDATE, a concurrent request submitted
+          // the row (or, for a web key, another app took it over). Treat as
+          // already_responded.
           return reply.code(409).send({ error: "Already responded", reason: "already_responded" });
         }
         responseRow = updated;
@@ -564,6 +585,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             ],
             targetWhere: sql`${questionnaireResponses.deleted_at} IS NULL AND ${questionnaireResponses.user_id} IS NOT NULL`,
             set: {
+              app_id: responseAppIdAfterSave(appRow.id),
               answers: removedKeys.reduce(
                 (merged, key) => sql`${merged} - ${key}::text`,
                 sql`(${questionnaireResponses.answers} || excluded.answers)`,
@@ -585,10 +607,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
               session_id: sql`COALESCE(excluded.session_id, ${questionnaireResponses.session_id})`,
               updated_at: now,
             },
-            setWhere: and(
-              isNull(questionnaireResponses.submitted_at),
-              isWebClientKey(auth) ? eq(questionnaireResponses.app_id, appRow.id) : undefined,
-            ),
+            setWhere: and(isNull(questionnaireResponses.submitted_at), notLockedForCaller),
           })
           .returning({
             id: questionnaireResponses.id,
