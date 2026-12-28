@@ -114,13 +114,13 @@ export default function ProjectDetailPage() {
     setAppLoading(true);
 
     try {
-      const res = await api.post<{ app: AppResponse }>("/v1/apps", {
+      const app = await api.post<AppResponse>("/v1/apps", {
         name: appName,
         platform: appPlatform,
         ...(appPlatform !== "backend" ? { bundle_id: appBundleId.trim() } : {}),
         project_id: id,
       });
-      setCreatedApp(res.app);
+      setCreatedApp(app);
       setAppName("");
       setAppBundleId("");
       setAppPlatform("apple");

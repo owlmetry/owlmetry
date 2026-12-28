@@ -65,10 +65,11 @@ export default function PrivacyPolicyPage() {
                 locale
               </li>
               <li>
-                <strong>Approximate location:</strong> country (2-letter ISO
-                code) derived from the visitor&apos;s IP address at the
-                Cloudflare edge at request time. IP addresses themselves are
-                never stored. No city, region, or precise location is collected.
+                <strong>Approximate location:</strong>{" "}
+                country (2-letter ISO code) derived from the visitor&apos;s IP
+                address at the Cloudflare edge at request time. IP addresses
+                themselves are never stored. No city, region, or precise
+                location is collected.
               </li>
               <li>
                 <strong>App information:</strong> app version, build number,
@@ -103,9 +104,10 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul>
               <li>
-                <strong>Storage identifiers:</strong> the anonymous ID, the
-                session identifier, and the user ID are kept in the
-                browser&apos;s local storage. The Web SDK sets no cookies.
+                <strong>Storage identifiers:</strong>{" "}
+                the anonymous ID, the session identifier, and the user ID are
+                kept in the browser&apos;s local storage. The Web SDK sets no
+                cookies.
               </li>
               <li>
                 <strong>Pages:</strong> the path of each page viewed, without
