@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { buildApp, truncateAll, seedTestData, getTokenAndTeamId, createAgentKey, createUserAndGetToken, addTeamMember, TEST_CLIENT_KEY, TEST_SESSION_ID, TEST_BUNDLE_ID } from "./setup.js";
+import { buildApp, truncateAll, seedTestData, getTokenAndTeamId, createAgentKey, createUserAndGetToken, addTeamMember, TEST_CLIENT_KEY, TEST_SESSION_ID, TEST_BUNDLE_ID, TEST_DB_URL } from "./setup.js";
 import postgres from "postgres";
-
-const TEST_DB_URL = process.env.TEST_DATABASE_URL || "postgresql://localhost:5432/owlmetry_test";
 
 let app: FastifyInstance;
 let token: string;

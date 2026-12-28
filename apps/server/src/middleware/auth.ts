@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { eq, and, isNull, inArray } from "drizzle-orm";
-import { apiKeys, teams, teamMembers } from "@owlmetry/db";
+import { apiKeys, apps, teams, teamMembers } from "@owlmetry/db";
 
 import type { Db } from "@owlmetry/db";
 import { API_KEY_PREFIX, meetsMinimumRole } from "@owlmetry/shared";
@@ -11,6 +11,31 @@ declare module "fastify" {
   interface FastifyRequest {
     auth: AuthContext;
   }
+}
+
+/** A key's `last_used_at` is written at most once per interval, so a busy key does not cost one UPDATE per request. */
+export const LAST_USED_WRITE_INTERVAL_MS = 60_000;
+
+/** Key id -> epoch ms of the last `last_used_at` write by this process. Holds only keys that passed the lookup. */
+const lastUsedWrites = new Map<string, number>();
+
+/** Test helper: forget previous writes so the next request writes `last_used_at` again. */
+export function resetLastUsedWrites(): void {
+  lastUsedWrites.clear();
+}
+
+function touchLastUsed(db: Db, keyId: string): void {
+  const now = Date.now();
+  const previous = lastUsedWrites.get(keyId);
+  if (previous !== undefined && now - previous < LAST_USED_WRITE_INTERVAL_MS) return;
+  lastUsedWrites.set(keyId, now);
+
+  // Fire and forget: a failed write must not fail the request.
+  db.update(apiKeys)
+    .set({ last_used_at: new Date(now) })
+    .where(eq(apiKeys.id, keyId))
+    .execute()
+    .catch(() => {});
 }
 
 /** Returns all team IDs the authenticated context has access to. */
@@ -92,32 +117,30 @@ export async function requireAuth(
     token.startsWith(API_KEY_PREFIX.import)
   ) {
     const db = request.server.db;
-    const [key] = await db
-      .select()
+    const [row] = await db
+      .select({ key: apiKeys, app_platform: apps.platform })
       .from(apiKeys)
+      .leftJoin(apps, eq(apps.id, apiKeys.app_id))
       .where(and(eq(apiKeys.secret, token), isNull(apiKeys.deleted_at)))
       .limit(1);
 
-    if (!key) {
+    if (!row) {
       return reply.code(401).send({ error: "Invalid API key" });
     }
+    const { key, app_platform } = row;
 
     if (key.expires_at && key.expires_at < new Date()) {
       return reply.code(401).send({ error: "API key expired" });
     }
 
-    // Update last_used_at (fire and forget)
-    db.update(apiKeys)
-      .set({ last_used_at: new Date() })
-      .where(eq(apiKeys.id, key.id))
-      .execute()
-      .catch(() => {});
+    touchLastUsed(db, key.id);
 
     request.auth = {
       type: "api_key",
       key_id: key.id,
       key_type: key.key_type as ApiKeyType,
       app_id: key.app_id,
+      app_platform,
       team_id: key.team_id,
       created_by: key.created_by,
       permissions: key.permissions as Permission[],
@@ -181,6 +204,24 @@ export function requirePermission(...perms: Permission[]) {
   };
 }
 
+/**
+ * preHandler that restricts which API key types may call a route. Run it after
+ * `requireAuth` / `requirePermission`. Users always pass.
+ */
+export function requireKeyType(...allowed: ApiKeyType[]) {
+  return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const auth = request.auth;
+    if (auth.type === "api_key" && !allowed.includes(auth.key_type)) {
+      return reply.code(403).send({ error: "This API key type cannot call this endpoint" });
+    }
+  };
+}
+
+/** True for a client key of a web app. Such a key is public: anyone can read it in the page source. */
+export function isWebClientKey(auth: AuthContext): boolean {
+  return auth.type === "api_key" && auth.key_type === "client" && auth.app_platform === "web";
+}
+
 /** Returns the user's role for a given team, or null if not a member. */
 export function getTeamRole(auth: AuthContext, teamId: string): TeamRole | null {
   if (auth.type === "api_key") return null;
@@ -191,14 +232,17 @@ export function getTeamRole(auth: AuthContext, teamId: string): TeamRole | null 
 /**
  * Checks that a user-authenticated request has at least `minimumRole` on the
  * given team. Returns an error string if the check fails, or null if it passes.
- * API key contexts are skipped (they use permission-based auth instead).
+ * An API key has no role (requirePermission checks what it may do), but it must
+ * belong to the given team.
  */
 export function assertTeamRole(
   auth: AuthContext,
   teamId: string,
   minimumRole: TeamRole
 ): string | null {
-  if (auth.type === "api_key") return null; // API keys checked via requirePermission
+  if (auth.type === "api_key") {
+    return auth.team_id === teamId ? null : "API key does not belong to this team";
+  }
   const role = getTeamRole(auth, teamId);
   if (!role) return "Not a member of this team";
   if (!meetsMinimumRole(role, minimumRole)) return `Requires ${minimumRole} role or higher`;

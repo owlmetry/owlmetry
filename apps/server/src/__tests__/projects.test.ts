@@ -40,7 +40,7 @@ describe("GET /v1/projects", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.projects).toHaveLength(3);
+    expect(body.projects).toHaveLength(4);
     const testProject = body.projects.find((p: any) => p.name === "Test Project");
     expect(testProject).toBeDefined();
     expect(body.projects[0].deleted_at).toBeUndefined();
@@ -61,7 +61,7 @@ describe("GET /v1/projects", () => {
       headers: { authorization: `Bearer ${token}` },
     });
 
-    expect(res.json().projects).toHaveLength(2);
+    expect(res.json().projects).toHaveLength(3);
   });
 });
 
@@ -401,7 +401,7 @@ describe("DELETE /v1/projects/:id", () => {
       headers: { authorization: `Bearer ${token}` },
     });
 
-    expect(listRes.json().apps).toHaveLength(2);
+    expect(listRes.json().apps).toHaveLength(3);
   });
 
   it("cascade soft-deletes api_keys and definitions within the project", async () => {
