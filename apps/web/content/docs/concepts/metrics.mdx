@@ -7,7 +7,8 @@ Structured metrics let you measure the performance of specific operations in you
 
 ```text title="Add structured metrics with your coding agent"
 Add Owlmetry structured metrics to this project.
-Load `/owlmetry-cli` plus `/owlmetry-swift`, `/owlmetry-android`, or `/owlmetry-node`
+Load `/owlmetry-cli` plus `/owlmetry-swift`, `/owlmetry-android`,
+`/owlmetry-browser`, or `/owlmetry-node`
 (install the owlmetry-skills Claude Code plugin if missing).
 
 - Identify operations where duration and success rate matter
@@ -100,7 +101,7 @@ You do not need to create a definition before sending metric events. Events are 
 
 Metric slugs must match the pattern `/^[a-z0-9-]+$/` -- lowercase letters, numbers, and hyphens only. For example: `photo-upload`, `checkout-flow`, `api-latency`.
 
-Both the [Swift SDK](/docs/sdks/swift/metrics) and [Node SDK](/docs/sdks/node/metrics) auto-slugify invalid slugs (lowercasing, stripping invalid characters, collapsing consecutive hyphens) and log a warning. The server rejects events with invalid slugs.
+The SDKs auto-slugify invalid slugs (lowercasing, replacing invalid characters, collapsing consecutive hyphens) and log a note. The [Web SDK](/docs/sdks/browser/metrics#slug-rules) shows this note only with `debug: true`. The server rejects events with invalid slugs.
 
 ## Event Format
 
@@ -149,7 +150,7 @@ Queries support a `group_by` parameter to segment results:
 
 Queries accept optional filters: `since`, `until`, `app_id`, `app_version`, `device_model`, `os_version`, `user_id`, `environment`, and `data_mode`.
 
-For API details, see the [metrics API reference](/docs/api-reference/metrics). For SDK usage, see the [Swift SDK](/docs/sdks/swift/metrics) or [Node SDK](/docs/sdks/node/metrics) guides.
+For API details, see the [metrics API reference](/docs/api-reference/metrics). For SDK usage, see the [Swift SDK](/docs/sdks/swift/metrics), [Android SDK](/docs/sdks/android/metrics), [Web SDK](/docs/sdks/browser/metrics), or [Node SDK](/docs/sdks/node/metrics) guides.
 
 ## Storage
 

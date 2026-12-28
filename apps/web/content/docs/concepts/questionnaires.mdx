@@ -3,14 +3,14 @@ title: Questionnaires
 description: Structured multi-question surveys shown in-app on launch-count, foreground-count, or time-since-install triggers — answers feed into the dashboard with per-question analytics.
 ---
 
-Questionnaires are short, structured surveys you build once on the server and present in-app via the Swift SDK. Where [feedback](./feedback) is a single free-text message, a questionnaire walks the user through a sequence of typed questions — rating scales, NPS, multiple choice, free text — and rolls each answer up in dashboard analytics.
+Questionnaires are short, structured surveys you build once on the server and present in your app or on your site via the Swift, Android, or Web SDK. Where [feedback](./feedback) is a single free-text message, a questionnaire walks the user through a sequence of typed questions — rating scales, NPS, multiple choice, free text — and rolls each answer up in dashboard analytics.
 
 ## How It Works
 
 1. Create a questionnaire via the dashboard, CLI (`owlmetry questionnaires create`), or MCP. Pick an immutable slug like `post-onboarding`. The schema is JSON: up to 30 questions, mix of `text`, `single_choice`, `multi_choice`, `rating` (1–5), `nps` (0–10).
-2. In your iOS app, add a SwiftUI view modifier referencing the slug — e.g. `.owlQuestionnaire(slug: "post-onboarding", trigger: .afterLaunches(3))`.
+2. In your app, reference the slug — e.g. with the SwiftUI view modifier `.owlQuestionnaire(slug: "post-onboarding", trigger: .afterLaunches(3))`, or with `autoPresentQuestionnaire("post-onboarding", { trigger: { launches: 3 } })` on the web.
 3. When the trigger fires, the SDK calls `GET /v1/questionnaires/:slug` to fetch the latest schema and check eligibility for the current user (not already responded, not globally dismissed). If the user has an unsubmitted draft from an earlier session, the response also includes `in_progress: { response_id, answers }` so the SDK can resume.
-4. If eligible, the SDK presents `OwlQuestionnaireView` in a sheet. **Each Next tap saves the current answer set as a draft** (`POST /v1/questionnaires/:slug/responses` with `is_complete: false`). When the user taps Submit on the last question, the final call goes out with `is_complete: true`, which flips `submitted_at` to non-null and fires the team notification exactly once.
+4. If eligible, the SDK presents the questionnaire in a sheet or a dialog. **Each Next tap saves the current answer set as a draft** (`POST /v1/questionnaires/:slug/responses` with `is_complete: false`). When the user taps Submit on the last question, the final call goes out with `is_complete: true`, which flips `submitted_at` to non-null and fires the team notification exactly once.
 5. The response (draft or submitted) shows up under `/dashboard/questionnaires/<id>` — drafts carry a **Draft** badge with an `N/M answered` indicator; submitted rows carry **Submitted**. Per-question analytics include drafts by default so abandonment shows up as a natural drop-off curve.
 
 ## Progressive responses
@@ -117,6 +117,15 @@ The `.owlQuestionnaire(trigger:)` modifier accepts a composable trigger. Conditi
 )
 ```
 
+On the web, the same conditions are the fields of an object, and a launch is a [session](/docs/sdks/browser/questionnaires#triggers):
+
+```typescript
+autoPresentQuestionnaire("weekly-checkin", {
+  trigger: { launches: 3, daysSinceFirstLaunch: 7 },
+  isEligible: () => !user.isPaid,
+});
+```
+
 V1 supports four condition types: `launches`, `foregrounds`, `daysSinceFirstLaunch`, `hoursSinceFirstLaunch`. OR-logic isn't part of V1 — use the `isEligible` closure or split into two modifier applications with different slugs.
 
 ## Dismissal
@@ -171,3 +180,5 @@ Each response gets a comment thread mirroring [feedback comments](./feedback#com
 - [`owlmetry questionnaires`](/docs/cli/questionnaires) — CLI reference
 - [`list-questionnaires` (MCP)](/docs/mcp/questionnaires) — agent tooling
 - [Swift SDK questionnaires](/docs/sdks/swift/questionnaires) — view modifier + manual presentation
+- [Android SDK questionnaires](/docs/sdks/android/questionnaires) — Compose gate + manual presentation
+- [Web SDK questionnaires](/docs/sdks/browser/questionnaires) — automatic and manual dialog, or your own UI

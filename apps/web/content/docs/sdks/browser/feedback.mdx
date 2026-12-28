@@ -1,0 +1,155 @@
+---
+title: User Feedback
+description: Collect free-text feedback with a ready-made form, or with Owl.sendFeedback() and your own form.
+---
+
+import Concept from '../../../_snippets/feedback.mdx';
+
+<Concept />
+
+The form is a part of `@owlmetry/browser/ui`. Your own form needs only `Owl.sendFeedback()` from `@owlmetry/browser`.
+
+## Ready-Made Form
+
+### In a Dialog
+
+```typescript
+import { openFeedback } from "@owlmetry/browser/ui";
+
+feedbackButton.addEventListener("click", () => {
+  openFeedback({
+    email: currentUser?.email,
+    onSubmitted: (receipt) => console.log("Stored as", receipt.id),
+  });
+});
+```
+
+### Inside the Page
+
+`mountFeedback()` puts the form at the end of an element:
+
+```typescript
+import { mountFeedback } from "@owlmetry/browser/ui";
+
+const form = mountFeedback(document.querySelector("#feedback")!, { showsContactFields: false });
+
+// When your page removes the element:
+form.close();
+```
+
+The inline form also works in browsers without modal dialogs.
+
+### With the Script Tag
+
+Load `owlmetry.full.iife.js` in place of `owlmetry.iife.js`. The functions are then members of `Owlmetry.ui`:
+
+```html
+<button type="button" onclick="Owlmetry.ui && Owlmetry.ui.openFeedback()">Send feedback</button>
+```
+
+A strict content security policy blocks `onclick` attributes. Use `addEventListener()` in your own script there.
+
+### Behavior
+
+- Both functions never throw. When the form cannot open, for example before `Owl.configure()`, the console tells why.
+- Both return an object with `close()` and `element`. `element` is `null` when the form is not on the page.
+- A visitor who fills in no contact details is asked whether to send the feedback without them.
+- After the feedback is stored, the form shows a confirmation.
+- When the request fails, the form shows the error and keeps the text, so the visitor can try again.
+- The page cannot see key presses in the dialog, so your keyboard shortcuts do not get in the way.
+
+### Options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `name`, `email` | none | Fill in the contact fields. The visitor can change them. |
+| `showsContactFields` | `true` | `false` hides both contact fields. |
+| `strings` | English | Your own [texts](#texts). |
+| `onSubmitted` | none | Gets the receipt after the visitor closes the confirmation. |
+| `onCancel` | none | Called when the form closes and nothing was sent. An inline form has a Cancel button only with this option. |
+| `theme`, `tint`, `styleNonce` | see [Theming](#theming) | The look of the form. |
+
+## Your Own Form
+
+```typescript
+import { Owl, type OwlError } from "@owlmetry/browser";
+
+try {
+  const receipt = await Owl.sendFeedback(message, { name, email });
+  showThanks(receipt.id);
+} catch (error) {
+  const { code } = error as OwlError;
+  showError(code === "network_error" ? "You seem to be offline." : "Please try again.");
+}
+```
+
+The call sends one request and does not try again by itself, because the visitor waits for the answer. The receipt has `id` and `createdAt` (a `Date`). `name` and `email` are optional.
+
+A failed call rejects with an `OwlError`. Compare its `code`:
+
+| Code | Cause |
+|------|-------|
+| `empty_message` | The message is empty. |
+| `invalid_input` | The message has more than 4000 characters, or the email address is not valid. |
+| `not_configured` | `Owl.configure()` was not called, or it returned `false`. |
+| `network_error`, `timeout` | The server did not answer. |
+| `server_error` | The server refused the feedback. See `status` and `body` of the error. `429` means that there was too much [feedback](/docs/api-reference#web-client-keys) in a short time. |
+
+## Feedback and Consent
+
+Feedback also works while [consent](/docs/sdks/browser/privacy-compliance) is pending or denied, because the visitor asks for it. It then has no user ID and no session ID, so you cannot see the events around it. Browser, operating system, and app version are always included.
+
+## Theming
+
+The form follows the light or dark setting of the device. The styles of your page do not affect it.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `theme` | `"auto"` | `"light"` or `"dark"` for a fixed theme. |
+| `tint` | orange | CSS color of the main button. |
+| `styleNonce` | none | Nonce of your [content security policy](/docs/sdks/browser/installation#content-security-policy), for older browsers. |
+
+For more, set CSS custom properties on the host element, or style the parts:
+
+```css
+[data-owlmetry] {
+  --owl-color-primary: #2563eb;
+  --owl-radius: 6px;
+  --owl-font-family: "Inter", sans-serif;
+}
+
+[data-owlmetry]::part(button-primary) {
+  text-transform: uppercase;
+}
+```
+
+- **Properties:** `--owl-color-bg`, `--owl-color-fg`, `--owl-color-muted`, `--owl-color-border`, `--owl-color-danger`, `--owl-color-primary`, `--owl-color-primary-fg`, `--owl-radius`, `--owl-font-family`, and `--owl-z-index` (inline form only)
+- **Parts:** `dialog`, `title`, `input`, `button`, and `button-primary`. Questionnaires also have `option` and `progress`
+
+A color that you set this way applies in the light and the dark theme. Use `@media (prefers-color-scheme: dark)` for a second value.
+
+## Texts
+
+The built-in texts are English. Replace any of them with `strings`:
+
+```typescript
+openFeedback({
+  strings: {
+    header: "Wie können wir besser werden?",
+    messagePlaceholder: "Was möchten Sie uns sagen?",
+    submitButton: "Senden",
+    cancelButton: "Abbrechen",
+  },
+});
+```
+
+| Group | Names |
+|-------|-------|
+| Form | `header`, `footer`, `messagePlaceholder`, `contactSectionTitle`, `contactSectionFooter`, `namePlaceholder`, `emailPlaceholder`, `submitButton`, `submittingButton`, `cancelButton` |
+| Confirmation | `successTitle`, `successBody`, `okButton` |
+| Errors | `errorTitle`, `errorBlankMessage`, `errorInvalidEmail`, `errorIncompleteContact`, `errorGeneric` |
+| Question about missing contact details | `noContactAlertTitle`, `noContactAlertMessage`, `noContactSubmitAnyway`, `noContactAddDetails` |
+
+## Where Feedback Lands
+
+Feedback appears in the dashboard under **Feedback**, in the CLI with [`owlmetry feedback`](/docs/cli/feedback), and in the [MCP tools](/docs/mcp/feedback). You can also send it through your backend with the [Node.js SDK](/docs/sdks/node/feedback), for example to check it first.

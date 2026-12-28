@@ -34,7 +34,7 @@ The normalization strips:
 
 ### Network request errors split by endpoint
 
-`sdk:network_request` errors (connection failures emitted by the Swift SDK's URLSession instrumentation) discriminate on `${method} ${host}${templated_path}` from the event's `_http_url` and `_http_method` custom attributes. So a connection failure to `api.revenuecat.com/v1/subscribers/<id>/offerings` becomes a different issue from one to your own backend, instead of all SDK-tracked network errors collapsing onto a single issue per source module.
+`sdk:network_request` errors (connection failures emitted by the Swift SDK's URLSession instrumentation) discriminate on `${method} ${host}${templated_path}` from the event's `_http_url` and `_http_method` custom attributes. So a connection failure to `api.revenuecat.com/v1/subscribers/<id>/offerings` becomes a different issue from one to your own backend, instead of all SDK-tracked network errors collapsing onto a single issue per source module. The [Web SDK](/docs/sdks/browser/events#network-request-tracking) records failed requests as `warn`, so they open no issue.
 
 Path templating runs over each `/`-separated segment to keep per-user IDs from fragmenting the issue:
 - UUIDs become `<uuid>` (e.g. `/v1/sessions/550e8400-...` → `/v1/sessions/<uuid>`)
@@ -66,7 +66,7 @@ Each issue tracks **occurrences** — one per unique session where the error hap
 - **Session ID**: Links back to the session's full event stream for investigation.
 - **User ID**: Which user was affected (if known).
 - **App version**: Which version the error occurred in.
-- **SDK name and version**: Which Owlmetry SDK (e.g. `owlmetry-swift`) and SDK version produced the originating event. Auto-stamped by official SDKs, nullable.
+- **SDK name and version**: Which Owlmetry SDK (e.g. `owlmetry-swift`, `owlmetry-browser`) and SDK version produced the originating event. Auto-stamped by official SDKs, nullable.
 - **Environment**: iOS, Android, web, backend, etc.
 - **Timestamp**: When the error occurred.
 

@@ -1,0 +1,119 @@
+---
+title: Installation
+description: Add the Owlmetry Web SDK from npm or with a script tag, and set up the web app, the ingest host, and your content security policy.
+---
+
+## Create the Web App
+
+Create an app with the platform **Web** in the [dashboard](/dashboard/projects), with the [CLI](/docs/cli/apps), or with the [`create-app`](/docs/mcp/apps#create-app) MCP tool. Copy its client key (`owl_client_...`).
+
+For a web app use a fixed site identifier as the **bundle ID**, by convention the primary hostname (`app.example.com`). It is a constant in your SDK config, it is not read from the address bar, and it is not a secret. The client key is public; the server does not check the `Origin` header.
+
+The bundle ID must match exactly and cannot be changed later. Use the same value on every hostname that serves the site, for example in previews and on staging.
+
+## npm
+
+```bash
+npm install @owlmetry/browser
+```
+
+The package has ESM and CommonJS builds, includes its types, and has no runtime dependencies. Continue with [Configuration](/docs/sdks/browser/configuration), or with the setup for your [framework](/docs/sdks/browser/frameworks).
+
+## Script Tag
+
+For a site without a build step, put this in the `<head>`, before your own scripts. Replace `<version>` with a [released version](https://github.com/owlmetry/owlmetry-browser/releases):
+
+```html
+<script>
+!function(w){if(w.Owlmetry)return;var q=[],O={};
+"configure info debug warn error step recordMetric screen setUser clearUser setUserProperties setConsent optIn optOut"
+.split(" ").forEach(function(m){O[m]=function(){q.length<100&&q.push([m,[].slice.call(arguments),Date.now()])}});
+w.Owlmetry={Owl:O,_q:q}}(window);
+</script>
+<script async src="https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js" crossorigin="anonymous"></script>
+<script>
+Owlmetry.Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: "owl_client_...",
+  bundleId: "app.example.com"
+});
+</script>
+```
+
+The first script is a stub. It keeps up to 100 calls, with their times, until the SDK has loaded. Your code does not wait for the SDK, and it does not break when a content blocker stops the file.
+
+The stub knows only the calls that return nothing. Use `startOperation()`, `flush()`, the feedback and questionnaire calls, and values such as `Owl.sessionId` after the SDK has loaded, for example in a click handler.
+
+| File | Global |
+|------|--------|
+| `dist/owlmetry.iife.js` | `window.Owlmetry`, with `Owlmetry.Owl` |
+| `dist/owlmetry.full.iife.js` | The same, with the feedback form and the questionnaire dialog as `Owlmetry.ui` |
+
+### Subresource Integrity
+
+With an `integrity` attribute, the browser runs the file only when its content is the one you checked. The [release notes](https://github.com/owlmetry/owlmetry-browser/releases) list the hash of each release. You can also compute it for the version and the file that you load:
+
+```bash
+curl -s https://unpkg.com/@owlmetry/browser@<version>/dist/owlmetry.iife.js | openssl dgst -sha384 -binary | openssl base64 -A
+```
+
+Put `sha384-` in front of the result and use it as the value of the `integrity` attribute of the second script tag. Update it with each new version.
+
+## The Ingest Host
+
+`endpoint` is the **ingest** host: `https://ingest.owlmetry.com` for Owlmetry Cloud, or the ingest host of your own server. It is not the address of the dashboard.
+
+[File attachments](/docs/sdks/browser/events#file-attachments) are uploaded to the **API** host: `https://api.owlmetry.com` for Owlmetry Cloud, or the `API_PUBLIC_URL` of your own server.
+
+You do not register the origin of your site. The SDK endpoints accept [requests from any origin](/docs/api-reference/ingest#browsers-and-cors).
+
+## Content Security Policy
+
+A page with a content security policy needs both hosts in `connect-src`:
+
+```
+connect-src https://ingest.owlmetry.com https://api.owlmetry.com
+```
+
+For the script tag, also allow the file and the two inline scripts:
+
+- Add `https://unpkg.com` to `script-src`, or host the file yourself.
+- With a nonce-based policy, put the nonce on each `<script>` tag.
+
+The SDK uses no `eval` and writes no HTML. Its UI needs no `style-src` rule in current browsers. For Safari before 16.4 and Firefox before 101, pass your nonce to the UI functions as `styleNonce`.
+
+## Verify the Installation
+
+1. Open your site from a local development server.
+2. Look at the network panel of the browser. After about a second, `POST /v1/ingest` answers `200`.
+3. Open **Events** in the dashboard and switch the data mode to **Development**, because events from `localhost` are [development data](/docs/sdks/browser/configuration#isdev-and-data-mode). You see `sdk:session_started`.
+
+When nothing arrives, look at the browser console first. The SDK tells there why it stays off. Set `debug: true` to see more.
+
+| Problem | Cause |
+|---------|-------|
+| `configure() ignored: …` in the console | A [configuration error](/docs/sdks/browser/configuration#configuration-errors) |
+| `POST /v1/ingest` answers `403` | `bundleId` is not exactly the bundle ID of the app |
+| `POST /v1/ingest` answers `401` | The client key is wrong or was deleted |
+| The console names your content security policy | The ingest host is missing in `connect-src` |
+| No request in an automated browser | Set [`ignoreBots: false`](/docs/sdks/browser/configuration#parameters) in tests |
+
+After a `401` or a `403`, the SDK stops sending until the next page load.
+
+## Browser Support
+
+| Browsers | Support |
+|----------|---------|
+| Chrome and Edge 103, Firefox 113, Safari 16.4 | Everything |
+| Chrome and Edge 80, Firefox 78, Safari 14, Samsung Internet 13 | All core features. Requests are not compressed where the browser cannot do it |
+| Dialogs: Chrome 73, Firefox 98, Safari 15.4 | In older browsers, only the [inline feedback form](/docs/sdks/browser/feedback#inside-the-page) works |
+| Older browsers | The SDK stays off |
+| Node.js, Deno, Bun, edge runtimes, and web workers | The import is safe, and all calls do nothing |
+
+Firefox before 133 cannot send events while a page closes. Its last events go out at the next visit.
+
+## Next Steps
+
+- [Configuration](/docs/sdks/browser/configuration): all options
+- [Privacy & consent](/docs/sdks/browser/privacy-compliance): what the SDK stores, and how to connect a consent banner
+- [Frameworks](/docs/sdks/browser/frameworks): where to call `configure()` in React, Next.js, and Vue

@@ -1,0 +1,96 @@
+---
+title: Metrics
+description: Track performance with startOperation() and recordMetric() in the Web SDK.
+---
+
+Structured metrics give you statistics over many events: percentiles of durations, success rates, and trends. For an overview, see [Metrics](/docs/concepts/metrics).
+
+The SDK has two patterns: **lifecycle operations** for things with a duration, and **single-shot measurements** for values at one point in time.
+
+## Lifecycle Operations
+
+Use `Owl.startOperation()` for something with a start and an end, such as an upload or a checkout. The SDK measures the duration.
+
+```typescript
+const operation = Owl.startOperation("photo-upload", { format: file.type });
+
+try {
+  const result = await uploadPhoto(file);
+  operation.complete({ sizeBytes: result.size });
+} catch (error) {
+  operation.fail(error);
+}
+```
+
+### Starting an Operation
+
+`Owl.startOperation()` records a `metric:<slug>:start` event and returns an `OwlOperation`. Its `trackingId` (a UUID) connects the events of the operation.
+
+```typescript
+Owl.startOperation(metric: string, attributes?: Record<string, unknown>): OwlOperation;
+```
+
+### Ending an Operation
+
+Call one of these methods:
+
+```typescript
+operation.complete({ outputFormat: "jpeg" }); // metric:<slug>:complete, level info
+operation.fail(error, { retryCount: 3 }); // metric:<slug>:fail, level error
+operation.cancel({ reason: "closed the dialog" }); // metric:<slug>:cancel, level info
+```
+
+Each method adds these attributes:
+
+| Attribute | Description |
+|-----------|-------------|
+| `tracking_id` | Connects this event to the start event. |
+| `duration_ms` | Milliseconds since `startOperation()`. |
+| `error` | Text of the error, only for `fail()`. |
+
+### Rules
+
+- **End every operation.** An operation without an end has no duration. Only the first call of `complete()`, `fail()`, or `cancel()` counts.
+- **Choose the right end.** `complete()` means that it worked, `fail()` that it did not, and `cancel()` that the visitor or your code stopped it.
+- **Do not start an operation for nothing**, for example when the value comes from a cache.
+- **Do not send a duration yourself.** `duration_ms` is there already.
+- **Expect operations without an end.** A visitor can close the tab at any time.
+
+With the script tag, `startOperation()` exists only after the SDK has loaded. See [Script tag](/docs/sdks/browser/installation#script-tag).
+
+## Single-Shot Measurements
+
+Use `Owl.recordMetric()` for a value without a duration:
+
+```typescript
+Owl.recordMetric("items-in-cart", { count: cart.items.length });
+```
+
+This records one `metric:<slug>:record` event with level info.
+
+```typescript
+Owl.recordMetric(metric: string, attributes?: Record<string, unknown>): void;
+```
+
+## Slug Rules
+
+A metric slug has lowercase letters, digits, and hyphens, for example `photo-upload`. The SDK corrects other slugs: `Photo Upload` becomes `photo-upload`. With `debug: true`, the console shows each correction. A slug that is empty or longer than 255 characters is dropped.
+
+## Server-Side Metric Definitions
+
+Create the definition on the server so that the metric has a name in the dashboard:
+
+```bash
+owlmetry metrics create --project-id <id> --name "Photo Upload" --slug photo-upload --lifecycle --format json
+```
+
+One definition serves all apps of the project. Use the same slug in your mobile app and on your site to compare them.
+
+## When to Use Metrics or Events
+
+| Use case | Approach |
+|----------|----------|
+| You want statistics, such as p95 or the failure rate | Structured metrics |
+| You want a timeline of what happened | [Events](/docs/sdks/browser/events) |
+| You measure how long something takes | `startOperation()` |
+| You record one value at a point in time | `recordMetric()` |

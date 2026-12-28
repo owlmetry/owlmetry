@@ -66,6 +66,18 @@ do {
 }
 ```
 
+**Web:**
+
+```typescript
+try {
+  await importDrawing(file);
+} catch (error) {
+  Owl.error(error, "The import failed", { format: "dxf" }, {
+    attachments: [{ data: file }],
+  });
+}
+```
+
 **Node.js:**
 
 ```typescript

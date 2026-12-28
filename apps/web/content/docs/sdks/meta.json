@@ -1,5 +1,5 @@
 {
   "title": "SDKs",
   "icon": "Code",
-  "pages": ["swift", "android", "node"]
+  "pages": ["swift", "android", "browser", "node"]
 }

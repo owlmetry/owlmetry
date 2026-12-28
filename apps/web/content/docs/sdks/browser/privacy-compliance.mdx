@@ -1,0 +1,159 @@
+---
+title: Privacy & consent
+description: What the Web SDK stores and sends, how to connect a consent banner, and what a public client key can do.
+---
+
+**A site for visitors in the EU should start with `consent: "pending"` and grant consent from its banner.** By default the SDK starts at once and writes identifiers to `localStorage`, which needs consent in many countries.
+
+```typescript
+import { Owl } from "@owlmetry/browser";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: "owl_client_...",
+  bundleId: "app.example.com",
+  consent: banner.state, // "granted", "denied", or "pending" while the visitor did not decide
+});
+
+banner.onChange((isAccepted) => {
+  Owl.setConsent(isAccepted ? "granted" : "denied");
+});
+```
+
+`banner` stands for your consent tool. Two rules matter:
+
+- **Pass the state of the banner on every `configure()`.** Browser storage is not a durable record of consent. Safari deletes it after seven days without a visit, private windows start empty, and `persistence: "memory"` stores nothing.
+- **An explicit `"denied"` always wins.** The SDK then ignores a stored `"granted"`.
+
+This page is guidance and not legal advice. You are responsible for the data that your site collects.
+
+## Consent States
+
+| State | Storage | Requests | Events |
+|-------|---------|----------|--------|
+| `granted` | See [What the SDK stores](#what-the-sdk-stores) | Yes | Recorded and sent |
+| `pending` | Nothing | None | The last 200 wait in memory for the decision |
+| `denied` | Only the decision | None | Dropped |
+
+- After a grant, the waiting events are sent with their original times.
+- [Feedback](/docs/sdks/browser/feedback) works in every state, because the visitor asks for it. Without consent it carries no user ID and no session ID.
+- [Questionnaires](/docs/sdks/browser/questionnaires) and file attachments need consent.
+- A value that the SDK does not know, for example `null` from a banner that has not loaded, counts as `"pending"`.
+
+The state at the start is the first of these that exists:
+
+1. The option `consent`, when it is `"denied"`
+2. The decision that the SDK stored in this browser
+3. The Global Privacy Control signal, with `respectGlobalPrivacyControl: true`. It counts as `"denied"`
+4. The option `consent`, or `"granted"` without the option
+
+## Consent API
+
+| Call | Effect |
+|------|--------|
+| `Owl.setConsent("granted")`, `Owl.optIn()` | Stores the decision and starts the recording. |
+| `Owl.setConsent("denied")`, `Owl.optOut()` | Stores the decision, stops the recording, and removes the queued events and all IDs from this browser. |
+| `Owl.optOut({ clearIdentity: false })` | The same, but the anonymous ID, the user, and the session stay for a later opt-in. |
+| `Owl.consent` | The current state. |
+
+A decision applies in all open tabs of the site at once.
+
+A site without a banner can offer a switch in its privacy settings. The SDK then keeps the decision itself:
+
+```typescript
+document.querySelector("#analytics-switch")!.addEventListener("change", (event) => {
+  if ((event.target as HTMLInputElement).checked) Owl.optIn();
+  else Owl.optOut();
+});
+```
+
+**An opt-out deletes nothing on the server.** The client key is public, so there is no call that erases the stored data of a visitor. Answer such requests on the server side. Without a request, events are deleted after the [retention](/docs/concepts/projects-and-apps#data-retention) of the project.
+
+## What the SDK Stores
+
+The SDK sets no cookies. It uses these keys in `localStorage`. Each starts with `owlmetry:` and a short code for the endpoint and the bundle ID:
+
+| Key ends with | Content |
+|---------------|---------|
+| `:id` | The anonymous ID, and the user ID after `Owl.setUser()` |
+| `:ses` | The session ID, and the times of its start and of its last activity |
+| `:st` | The number of sessions and of returns to the page, and the time of the first session |
+| `:props` | The user ID, and hashes of the user properties that the server has |
+| `:attr` | A note that the campaign of the first visit was read. Not the campaign itself |
+| `:qshown` | The questionnaires that opened by themselves in this session |
+| `:q:…`, `:hb:…` | Events that wait for delivery, at most 500, and a time that shows whether their page is still open |
+| `:skew` | The difference between the clock of the device and that of the server |
+| `:consent` | The decision of the visitor |
+
+In `sessionStorage`, the key that ends with `:ctx` holds the version of the operating system.
+
+The data stays until the visitor clears it, the browser removes it, or `Owl.optOut()` is called. The client key is never stored. With `persistence: "memory"`, nothing is written, and each page load is a new visitor.
+
+## What the SDK Sends
+
+| Data | When |
+|------|------|
+| Session ID, and the anonymous ID or your user ID | With each event |
+| Browser and major version, form factor, operating system, languages, connection type | With each event |
+| Page path, without query and fragment | As the name of each [screen](/docs/sdks/browser/screen-tracking) |
+| Type, message, and stack of errors | For uncaught errors, and for `Owl.error()` |
+| Method, address without query, status, and duration of requests | For failed and slow requests |
+| `utm_*` values, type of the click ID, referring host, and landing path | Once per anonymous user. See [First-touch attribution](/docs/sdks/browser/user-properties#first-touch-attribution) |
+| Your events, attributes, and user properties | When you call the SDK |
+| Feedback with name and email address, and answers to questionnaires | When the visitor sends them |
+
+All data goes to your Owlmetry server and to no third party. The server derives the country from the request and does not store IP addresses.
+
+The SDK does not do these things:
+
+- It sends no cookies or other credentials with its requests.
+- It never puts a user ID into a URL. The questionnaire fetch sends it in a header.
+- It never reads the body of a request or a response of your page. Of the headers it reads only `content-length`.
+- It does not record clicks, form input, or the content of the page.
+- It uses no fingerprinting. Without storage, a visitor is not recognized again.
+
+### Masked Paths
+
+Paths can hold personal data and secrets. By default the SDK replaces such segments in screen names, in the addresses of requests, and in the landing path:
+
+| Segment | Becomes | Example |
+|---------|---------|---------|
+| Contains `@` | `:email` | `/u/jane@example.com` → `/u/:email` |
+| Only digits | `:id` | `/orders/9041` → `/orders/:id` |
+| A UUID | `:uuid` | `/files/550e8400-…` → `/files/:uuid` |
+| Follows `reset`, `reset-password`, `invite`, `token`, `verify`, `magic`, `confirm`, `activate`, or `unsubscribe` | `:token` | `/reset/abc123` → `/reset/:token` |
+| 16 characters or more with a digit, 20 or more with upper and lower case, or any 32 or more | `:token` | `/s/8sPq3xYzAbCdEfGhIj` → `/s/:token` |
+
+This is a best effort. When your paths hold secrets of another shape, use one of these:
+
+- [`screenName`](/docs/sdks/browser/screen-tracking#screen-names) names your screens yourself.
+- [`ignoreUrls`](/docs/sdks/browser/events#network-request-tracking) skips requests.
+- [`beforeSend`](/docs/sdks/browser/events#changing-events-before-they-are-sent) changes or drops any event.
+
+Queries, fragments, and passwords in URLs are never sent. A hash router with `trackHash: true` is the exception: its path is part of the screen name. The messages and stacks of errors are sent as they are, except that a fragment with values, such as `#access_token=…`, is removed.
+
+## What a Public Client Key Can Do
+
+Everyone who opens your site can read the client key, the bundle ID, and the endpoint. The bundle ID is a label and not a check of the origin, so a copy of your site can send data too.
+
+Somebody with the client key of a web app can:
+
+- Send events as any user ID, and link an anonymous ID to any user ID. This is true for every client SDK. **Use user IDs that nobody can guess**, and not email addresses.
+- For a user ID that they know, read the unfinished [questionnaire draft](/docs/concepts/questionnaires#drafts-across-apps) that this user saved in the same web app, and learn whether the user answered or dismissed a questionnaire.
+
+They cannot:
+
+- Read events, user properties, or any other data of the team.
+- Write the [reserved user properties](/docs/concepts/user-properties#reserved-namespaces): `_*`, `rc_*`, `asa_*`, and `attribution_source`.
+- Upload an attachment above 10 MiB, or delete attachments.
+- Read or change a questionnaire draft that another app of the project saved.
+- Link more than 500 anonymous IDs to one user.
+- Use the attribution endpoint, or start sync jobs.
+
+The server also [limits the rate](/docs/api-reference#web-client-keys) of a web client key. When somebody abuses a key, create a new one, ship it, and then delete the old one. The IDs and the consent decisions in the browsers of your visitors survive the change.
+
+## Privacy Policy Template
+
+> We use Owlmetry, a self-hosted analytics service, to understand how visitors use our website and to find errors. Owlmetry stores a random identifier in the storage of your browser. It collects the pages that you view, your browser, operating system, and language, how you came to our website, technical error reports, and any feedback that you send. If you sign in, your user identifier is linked to this data. Owlmetry sets no cookies, and we do not use the data for advertising or share it with other websites. You can withdraw your consent at any time in our privacy settings.
+
+Change the text to match your site and the features that you use.

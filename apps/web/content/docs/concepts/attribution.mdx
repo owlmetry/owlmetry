@@ -89,4 +89,4 @@ Filter the dashboard events list by `sdk:attribution_capture` to see the outcome
 
 - **Apple-only for v1.** Google Ads, Meta, and TikTok are not yet supported. The `/v1/identity/attribution/:source` URL reserves the namespace for future networks.
 - **Apple's v5 Campaign Management API sunsets 2027-01-26.** Apple's replacement — the Apple Ads Platform API — is expected Summer 2026. Owlmetry will migrate behind the existing resolver interface; no action needed on your end.
-- **Swift SDK only.** Android and web platforms don't have a first-party attribution framework equivalent to AdServices, so there's nothing analogous to capture. If your acquisition channels are primarily non-Apple, tell us — it shapes the roadmap.
+- **Swift SDK only.** Android and web platforms don't have a first-party attribution framework equivalent to AdServices, so there's nothing analogous to capture. The Web SDK stores the UTM parameters and the referrer of the [first visit](/docs/sdks/browser/user-properties#first-touch-attribution) as plain user properties, outside of this pipeline. If your acquisition channels are primarily non-Apple, tell us — it shapes the roadmap.

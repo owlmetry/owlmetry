@@ -104,7 +104,7 @@ The scopes chain in either order — `Owl.withUser(uid).withSession(sid)` produc
 
 ### Cross-SDK Session Correlation
 
-The typical use case is linking backend events to the session of the client that triggered them. Swift clients expose their current session ID via `Owl.sessionId`; have the client send it as a request header, then scope the handler on the server:
+The typical use case is linking backend events to the session of the client that triggered them. The mobile and browser SDKs expose their current session ID via `Owl.sessionId`; have the client send it as a request header, then scope the handler on the server:
 
 Swift client:
 
@@ -113,6 +113,14 @@ var request = URLRequest(url: apiURL)
 if let sessionId = Owl.sessionId {
     request.setValue(sessionId, forHTTPHeaderField: "X-Owl-Session-Id")
 }
+```
+
+Browser client:
+
+```typescript
+await fetch("/api/orders", {
+  headers: Owl.sessionId ? { "X-Owl-Session-Id": Owl.sessionId } : {},
+});
 ```
 
 Node server (Fastify):

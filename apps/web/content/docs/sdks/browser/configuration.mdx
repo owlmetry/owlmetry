@@ -1,0 +1,159 @@
+---
+title: Configuration
+description: Configure the Web SDK with Owl.configure() — endpoint, client key, bundle ID, and all options.
+---
+
+Call `Owl.configure()` once, as early as possible in the code of your page. It starts the SDK, continues or begins a session, and turns on the automatic capture.
+
+## Basic Setup
+
+```typescript
+import { Owl } from "@owlmetry/browser";
+
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: "owl_client_...",
+  bundleId: "app.example.com",
+  appVersion: "1.4.0",
+});
+```
+
+`configure()` never throws. It returns `true` when the SDK is on, and `false` when it stays off. Calls that come earlier are not lost: the SDK keeps the first 100 and replays them with their original times.
+
+See [Frameworks](/docs/sdks/browser/frameworks) for the right place in React, Next.js, and Vue.
+
+## Parameters
+
+`endpoint`, `apiKey`, and `bundleId` are required. A number outside its range is moved into the range. Unknown options and values of a wrong type are ignored.
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `endpoint` | `string` | required | URL of the [ingest host](/docs/sdks/browser/installation#the-ingest-host). |
+| `apiKey` | `string` | required | Client key of the web app. Must start with `owl_client_`. |
+| `bundleId` | `string` | required | Bundle ID of the web app, 1 to 255 characters. By convention the primary hostname of the site. |
+| `appVersion` | `string` | none | Version of your site. Must be orderable, so a semantic version or a date. See [Minified stacks](/docs/sdks/browser/events#minified-stacks). |
+| `buildNumber` | `string` | none | Build identifier. A Git commit hash belongs here. |
+| `isDev` | `boolean` | `true` on a local server | Marks all data as [development data](#isdev-and-data-mode). |
+| `supportedLanguages` | `string[]` | none | Languages that your site ships, for the [locale demand](/docs/concepts/projects-and-apps) report. |
+| `consent` | `"granted" \| "denied" \| "pending"` | `"granted"` | State when the visitor made no stored decision. See [Privacy & consent](/docs/sdks/browser/privacy-compliance). |
+| `respectGlobalPrivacyControl` | `boolean` | `false` | Treats the Global Privacy Control signal of the browser as `"denied"`. |
+| `persistence` | `"localStorage" \| "memory"` | `"localStorage"` | `"memory"` writes nothing to web storage. Each page load is then a new visitor. |
+| `captureUnhandled` | `boolean` | `true` | [Automatic error capture](/docs/sdks/browser/events#automatic-error-capture). |
+| `ignoreErrors` | `(string \| RegExp)[]` | `[]` | Errors that automatic capture drops. A string matches a part of the message. |
+| `networkTrackingEnabled` | `boolean \| object` | `true` | [Network tracking](/docs/sdks/browser/events#network-request-tracking). Takes `false` or an object of [options](#network-options). |
+| `screenTrackingEnabled` | `boolean \| object` | `true` | [Screen tracking](/docs/sdks/browser/screen-tracking). Takes `false` or an object of [options](#screen-options). |
+| `attributionEnabled` | `boolean` | `true` | Stores the [campaign of the first visit](/docs/sdks/browser/user-properties#first-touch-attribution) on the user. |
+| `beforeSend` | `(event) => event \| null` | none | Changes or drops each event. See [Changing events before they are sent](/docs/sdks/browser/events#changing-events-before-they-are-sent). |
+| `ignoreBots` | `boolean` | `true` | Keeps the SDK off for crawlers and automated browsers. Set `false` in browser tests. |
+| `sessionTimeoutMs` | `number` | `1800000` | Idle time that ends a session. 60000 to 86400000. |
+| `flushOnBackground` | `boolean` | `true` | Sends queued events when the page is hidden or closed. |
+| `flushIntervalMs` | `number` | `5000` | Time between two sends. 1000 to 60000. |
+| `flushThreshold` | `number` | `20` | Queued events that start a send. Also the batch size. 1 to 100. |
+| `maxBufferSize` | `number` | `1000` | Events held in memory. 20 to 10000. |
+| `compressionEnabled` | `boolean` | `true` | Compresses events with gzip when the browser can. |
+| `consoleLogging` | `boolean` | value of `isDev` | Prints your events to the browser console. |
+| `debug` | `boolean` | `false` | Prints what the SDK does to the browser console. |
+
+### Network Options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `ignoreUrls` | `(string \| RegExp)[]` | `[]` | Requests to skip. A string matches the start of the full URL. |
+| `captureSuccess` | `boolean` | `false` | Also records fast successful requests, up to 30 per minute. |
+| `slowRequestMs` | `number` | `3000` | Duration from which a successful request is slow. 500 to 60000. |
+| `maskUrlPaths` | `boolean` | `true` | [Masks](/docs/sdks/browser/privacy-compliance#masked-paths) IDs, emails, and tokens in the path. |
+
+### Screen Options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `screenName` | `(url: URL) => string \| null \| undefined` | none | Names the screen of a URL. `null` skips the URL, `undefined` keeps the default name. |
+| `maskPathIds` | `boolean` | `true` | [Masks](/docs/sdks/browser/privacy-compliance#masked-paths) IDs, emails, and tokens in the default name. |
+| `trackHash` | `boolean` | `false` | Set `true` for a hash router. Only hashes that start with `#/` or `#!/` count. |
+| `navigationSource` | `"auto" \| "history"` | `"auto"` | `"history"` watches the History API even when the browser has the Navigation API. |
+
+## Full Example
+
+```typescript
+Owl.configure({
+  endpoint: "https://ingest.owlmetry.com",
+  apiKey: "owl_client_...",
+  bundleId: "app.example.com",
+  appVersion: "1.4.0",
+  buildNumber: "9f2c1ab",
+  supportedLanguages: ["en", "de"],
+  consent: "pending",
+  ignoreErrors: ["The play() request was interrupted", /^Loading chunk \d+ failed/],
+  networkTrackingEnabled: {
+    ignoreUrls: ["https://www.google-analytics.com/"],
+    slowRequestMs: 5000,
+  },
+  screenTrackingEnabled: {
+    screenName: (url) => (url.pathname.startsWith("/docs/") ? "Docs" : undefined),
+  },
+  beforeSend: (event) => (event.screen_name === "/internal" ? null : event),
+});
+```
+
+## isDev and Data Mode
+
+Without the option, `is_dev` is `true` on a local development server: a page on `localhost`, a subdomain of it, `127.0.0.1`, or `[::1]`, with plain HTTP or an explicit port. Every other page counts as production.
+
+Previews and staging sites have a normal hostname, so mark them yourself:
+
+```typescript
+Owl.configure({
+  // ...
+  isDev: location.hostname !== "app.example.com",
+});
+```
+
+See [Data Mode](/docs/concepts/data-mode) for how the dashboard, the CLI, and the API use this value.
+
+## What Happens on Configure
+
+1. The options are checked. An error is written to the console once, and the SDK stays off.
+2. Crawlers and automated browsers are recognized, and the SDK stays off for them.
+3. When the browser only [prerenders](https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API) the page, the next steps wait until the visitor opens it.
+4. The [consent](/docs/sdks/browser/privacy-compliance) state is read. With `"pending"`, nothing is stored or sent from here on. With `"denied"`, nothing is recorded.
+5. The anonymous ID and the user from an earlier visit are read, or a new anonymous ID is created.
+6. The session of the last 30 minutes continues, or a new one begins with `sdk:session_started`. Its attribute `_launch_ms` holds the time from opening the page to `configure()`.
+7. The capture of errors, requests, and screens starts.
+8. The campaign of the first visit is stored, once per anonymous user.
+9. Events that an earlier page could not deliver are sent.
+
+## Configuration Errors
+
+The console shows `[Owlmetry] configure() ignored:` with one of these reasons:
+
+| Reason | Fix |
+|--------|-----|
+| `options must be an object` | Pass one object. |
+| `invalid endpoint` | Use an absolute URL that starts with `https://` or `http://`. |
+| `endpoint would be blocked as mixed content` | A page on HTTPS needs an `https://` endpoint. `localhost` is an exception. |
+| `apiKey must start with "owl_client_"` | Use the client key of the web app. Never put an agent key (`owl_agent_...`) into a page. |
+| `bundleId is required (use your site's primary hostname)` | Set the bundle ID of the web app. |
+| `unsupported browser` | The browser is below the [support floor](/docs/sdks/browser/installation#browser-support). |
+
+## Calling Configure More Than Once
+
+A second call with the same `endpoint`, `apiKey`, and `bundleId` does nothing and returns `true`. Hot reload and React Strict Mode are therefore safe. Other options of the second call are ignored too.
+
+A call with a different endpoint, key, or bundle ID stops the running SDK and starts it again with the new values.
+
+## Flush and Shutdown
+
+The SDK sends events by itself: one second after the first event, then every 5 seconds or at 20 queued events, and when the page is hidden or closed. You need these calls only in special cases, such as a test:
+
+```typescript
+await Owl.flush(); // sends the queued events now
+await Owl.shutdown(); // sends them and stops the SDK until the next configure()
+```
+
+Neither call rejects. After `shutdown()`, all calls do nothing.
+
+## Next Steps
+
+- [Events](/docs/sdks/browser/events): log events and errors
+- [Identity](/docs/sdks/browser/identity): connect events to your users
+- [Privacy & consent](/docs/sdks/browser/privacy-compliance): connect a consent banner
