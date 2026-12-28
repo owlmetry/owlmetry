@@ -23,6 +23,17 @@ The SDK persists answers on every Next tap, not just on Submit. This means:
 - The team notification (`questionnaire.response_new`) fires only on the final Submit, never on partial draft saves.
 - Abandoned drafts (`submitted_at IS NULL` and untouched > 90 days) are soft-deleted by the daily `questionnaire_draft_cleanup` job — long enough to let a user resume across a long gap, short enough to bound the orphan set.
 
+### Drafts across apps
+
+A user has one response per questionnaire in a project. Mobile and backend apps share its draft, so a user can start on one device and finish on another.
+
+The client key of a `web` app is public, so its drafts are app-scoped. When the user's response belongs to another app of the project:
+
+- `GET /v1/questionnaires/:slug` returns `eligible: false, reason: "already_responded"` and never the saved answers. With `force=true` it returns the questionnaire without `in_progress`.
+- `POST /v1/questionnaires/:slug/responses` returns `409` with `reason: "already_responded"` and does not change the response.
+
+A web app can still resume and submit the drafts that it saved itself.
+
 **Tip:** put your most important questions first. Users who quit halfway still leave you with their high-signal answers.
 
 ## Question types

@@ -40,6 +40,8 @@ Each notification has a `type` that determines its formatters and which channels
 | `app.review_new` | The `app_store_connect_reviews_sync` job pulled at least one new written review from App Store Connect for one of the team's apps. Fired once per app per run when the app already had reviews on file (no first-sync flood). The body includes the count and a snippet of the newest review. | `in_app`, `email`, `mobile_push` | All three |
 | `team.invitation` | Listed for documentation but **not** routed through the dispatcher. Sent transactionally via `EmailService` directly because the recipient may not yet be a user. | — | — |
 
+For `web` apps, `feedback.new` and `questionnaire.response_new` are each limited to 20 notifications per app per hour, because a web client key is public. Above the limit the feedback or response is still stored; only the notification is skipped.
+
 Adding a new type is three steps: append to `NOTIFICATION_TYPES`, add an entry to `NOTIFICATION_TYPE_META` with default channel state, and wire a producer call site to `dispatcher.enqueue(...)`.
 
 ## Per-User Preferences

@@ -5,7 +5,7 @@ description: See which ad campaigns drive your installs. Apple Search Ads attrib
 
 Attribution in Owlmetry answers one question: **which marketing campaign did this user come from?** The Swift SDK captures attribution data at install time, the server resolves it against the ad network's API, and the result lives on the user as a handful of [user properties](/docs/concepts/user-properties). You can then filter, segment, and compare any analytics view by campaign — conversion rates, revenue per acquisition channel, retention by ad group — without adding a separate marketing SDK.
 
-For v1, the only supported network is **Apple Search Ads**. The URL namespace (`/v1/identity/attribution/:source`) is future-proofed for Google Ads, Meta, and TikTok once demand arrives.
+For v1, the only supported network is **Apple Search Ads**. The URL namespace (`/v1/identity/attribution/:source`) is future-proofed for Google Ads, Meta, and TikTok once demand arrives. The endpoint accepts client keys of Apple apps only; client keys of other platforms receive `403`.
 
 ## Capture Flow
 

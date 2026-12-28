@@ -5,31 +5,38 @@ description: Identity endpoints — claim anonymous events for a known user ID, 
 
 Identity management: link anonymous events to a known user ID after authentication, attach key-value properties to users, and submit ad-network attribution tokens.
 
+All identity endpoints are rate limited, in a bucket separate from ingest. When the limit is exceeded, the server returns `429` with a `Retry-After` header. See [Rate limiting](/docs/api-reference#rate-limiting).
+
 ## POST /v1/identity/claim
 
 Reassign every row keyed on an anonymous user — events, metric events, funnel events, issue occurrences, feedback, event attachments, and questionnaire responses — to a known user ID, and merge the corresponding user records.
 
 **Auth required:** Yes (client API key with `events:write` permission)
 
+**Rate limited:** Yes
+
 ### Request
 
 ```json
 {
-  "anonymous_id": "owl_anon_abc123xyz",
+  "anonymous_id": "owl_anon_3f2b8c1e-9d47-4a6b-8e05-7c1d2f9a4b60",
   "user_id": "user-456"
 }
 ```
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `anonymous_id` | string | Yes | The anonymous ID to claim. Must start with `owl_anon_`. |
-| `user_id` | string | Yes | The authenticated user's ID. Must not start with `owl_anon_`. |
+| `anonymous_id` | string | Yes | The anonymous ID to claim. Must start with `owl_anon_`. Max 255 characters. |
+| `user_id` | string | Yes | The authenticated user's ID. Must not start with `owl_anon_`. Max 255 characters. |
 
 ### Validation rules
 
-- `anonymous_id` must start with the `owl_anon_` prefix.
+- `anonymous_id` must start with the `owl_anon_` prefix. With the client key of a `web` app, the rest must be a UUID.
 - `user_id` must not start with `owl_anon_`.
+- Both IDs must be at most 255 characters.
 - The API key must be scoped to an app (client keys only).
+
+A request that breaks one of these rules returns `400`.
 
 ### Behavior
 
@@ -45,6 +52,17 @@ Reassign every row keyed on an anonymous user — events, metric events, funnel 
 ### Idempotent
 
 If the same `anonymous_id` has already been claimed by the same `user_id`, the endpoint returns success with `events_reassigned_count: 0` without making any changes.
+
+### Limit on linked IDs
+
+One user can have at most 1000 claimed anonymous IDs. A claim of a further ID returns `409` and changes nothing. Repeating an earlier claim still succeeds.
+
+```json
+// Limit reached (409)
+{
+  "error": "Too many anonymous ids are linked to this user"
+}
+```
 
 ### Response
 
@@ -78,6 +96,8 @@ Set, merge, or delete user properties for a known user. Properties are stored as
 
 **Auth required:** Yes (client API key with `users:write` permission)
 
+**Rate limited:** Yes
+
 ### Request
 
 ```json
@@ -93,7 +113,7 @@ Set, merge, or delete user properties for a known user. Properties are stored as
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `user_id` | string | Yes | The user to update. May be an anonymous ID (`owl_anon_*`) or a real user ID. |
+| `user_id` | string | Yes | The user to update. May be an anonymous ID (`owl_anon_*`) or a real user ID. Max 255 characters. |
 | `properties` | object | Yes | Key-value string pairs to merge. Empty-string values delete the key. |
 
 ### Validation rules
@@ -103,6 +123,11 @@ Set, merge, or delete user properties for a known user. Properties are stored as
 - After merging, total property count cannot exceed 50.
 - The API key must be scoped to an app (client keys only).
 - Value of `""` (empty string) **deletes** the key from the user's properties.
+- The client key of a `web` app cannot set or delete reserved keys: `attribution_source` and every key that starts with `_`, `rc_`, or `asa_`. The whole request returns `400` and nothing is written.
+
+### Claimed anonymous IDs
+
+When `user_id` is an anonymous ID that has already been claimed, the properties are written to the real user. A properties request that arrives after the claim is therefore not lost.
 
 ### Response
 
@@ -110,20 +135,23 @@ Set, merge, or delete user properties for a known user. Properties are stored as
 // Success (200)
 {
   "updated": true,
-  "properties": {
-    "plan": "pro",
-    "signup_source": "landing_page"
-  }
+  "properties": {}
 }
 ```
 
-The returned `properties` object reflects the full post-merge state for the user. The merge operation is race-condition safe.
+For client keys, `properties` is always an empty object. A client key ships inside an app or a web page, so it must not read stored user data back. Import keys receive the full post-merge state of the user. The merge operation is race-condition safe.
+
+To read a user's properties, use `GET /v1/app-users` with an agent key or a JWT.
 
 ## POST /v1/identity/attribution/:source
 
 Submit an ad-network attribution token for server-side resolution. The server calls the network's attribution API (e.g. Apple) and writes the result to the user's properties via the same merge semantics as `/v1/identity/properties`.
 
-**Auth required:** Yes (client API key with `users:write` permission, scoped to an app)
+**Auth required:** Yes (client API key with `users:write` permission, scoped to an app on the `apple` platform)
+
+**Rate limited:** Yes
+
+Attribution is available to Apple apps only. The client key of an `android`, `web`, or `backend` app returns `403` with `{ "error": "Attribution is not available for this app platform" }`.
 
 ### Path parameters
 

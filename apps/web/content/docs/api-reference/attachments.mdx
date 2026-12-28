@@ -11,7 +11,7 @@ Reserve an event attachment. The SDK sends metadata (filename, size, SHA-256, co
 
 **Auth required:** Yes (client API key with `events:write` permission, scoped to an app)
 
-**Rate limited:** Yes
+**Rate limited:** Yes. See [Rate limiting](/docs/api-reference#rate-limiting).
 
 ### Request body
 
@@ -34,7 +34,7 @@ Reserve an event attachment. The SDK sends metadata (filename, size, SHA-256, co
 | `content_type` | string | Yes | MIME type. Executables/scripts are rejected with 415. |
 | `size_bytes` | integer | Yes | Declared size, used for quota checks before upload. |
 | `sha256` | string | Yes | 64-char lowercase hex of the file's SHA-256. Verified during upload. |
-| `user_id` | string | No | End-user ID — enables the per-user quota check. Omit for backend apps that don't track end-users. |
+| `user_id` | string | No | End-user ID — enables the per-user quota check. Omit for backend apps that don't track end-users. **Required** with the client key of a `web` app. |
 | `is_dev` | boolean | No | Whether this is a development-build attachment. Default `false`. |
 
 ### Response
@@ -53,9 +53,19 @@ Reserve an event attachment. The SDK sends metadata (filename, size, SHA-256, co
 | Code | Meaning |
 |------|---------|
 | `user_quota_exhausted` | Per-user bucket would be exceeded (requires `user_id`). |
-| `quota_exhausted` | Project-wide quota would be exceeded. |
+| `quota_exhausted` | Project-wide quota would be exceeded, or a web app has too many pending uploads. |
+| `invalid_request` | Web apps only: `size_bytes` is above the limit for one file. |
 
-Rejections include the effective quota and current usage. The calling event still posts — SDKs drop the attachment silently on rejection.
+Quota rejections include the effective quota and current usage, except for web apps. The calling event still posts — SDKs drop the attachment silently on rejection.
+
+### Limits for web apps
+
+The client key of a `web` app is public, so it has tighter limits:
+
+- `user_id` is required (`400 invalid_request`), so the per-user quota always applies.
+- One file can be at most 10 MiB (10485760 bytes) (`413 invalid_request`).
+- The files that an app has reserved but not uploaded can total at most 100 MiB (`413 quota_exhausted`). A reservation stops counting when its upload completes, or when the daily cleanup removes it after 24 hours.
+- Quota rejections contain only `code` and `message`, without quota or usage numbers.
 
 ## PUT /v1/ingest/attachment/:id
 
@@ -178,7 +188,7 @@ Returns 401 for missing/invalid/expired tokens. Returns 404 if the attachment no
 
 Soft-delete an attachment. The row is kept for 7 days (`ATTACHMENT_SOFT_DELETE_GRACE_DAYS`) before the `attachment_cleanup` job hard-deletes the bytes and database row.
 
-**Auth required:** Yes (`events:write` permission; member role or higher)
+**Auth required:** Yes (agent API key with `issues:write` permission, or JWT with member role or higher)
 
 ```json
 // Response (200)
@@ -187,7 +197,7 @@ Soft-delete an attachment. The row is kept for 7 days (`ATTACHMENT_SOFT_DELETE_G
 }
 ```
 
-Returns 404 if the attachment is missing or already soft-deleted. Returns 403 if the caller lacks the member role on the owning team.
+Returns 404 if the attachment is missing or already soft-deleted. Returns 403 for client and import keys, and for agent keys without `issues:write`.
 
 ## GET /v1/projects/:projectId/attachment-usage
 
