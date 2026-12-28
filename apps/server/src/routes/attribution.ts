@@ -34,6 +34,13 @@ export async function attributionRoutes(app: FastifyInstance) {
     "/identity/attribution/:source",
     { preHandler: [requirePermission("users:write")] },
     async (request, reply) => {
+      const auth = request.auth;
+      // Only the Swift SDK captures attribution. Any other client key (a web
+      // key is public) could forge attribution for an arbitrary user id.
+      if (auth.type === "api_key" && auth.key_type === "client" && auth.app_platform !== "apple") {
+        return reply.code(403).send({ error: "Attribution is not available for this app platform" });
+      }
+
       const { source } = request.params;
       if (!isAttributionNetwork(source)) {
         return reply.code(400).send({ error: `Unknown attribution source: ${source}` });
@@ -48,7 +55,6 @@ export async function attributionRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "attribution_token is required" });
       }
 
-      const auth = request.auth;
       const app_id = auth.type === "api_key" ? auth.app_id : null;
       if (!app_id) {
         return reply.code(400).send({ error: "Client key must be scoped to an app" });

@@ -14,9 +14,21 @@ import {
 } from "@owlmetry/db";
 import { ANONYMOUS_ID_PREFIX } from "@owlmetry/shared";
 import type { IdentityClaimRequest, IdentityClaimResponse } from "@owlmetry/shared";
-import { requirePermission } from "../middleware/auth.js";
+import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { resolveProjectIdFromApp } from "../utils/project.js";
 import { mergeAnonAppUserRowIntoReal } from "../utils/claimed-identity.js";
+
+/** Length of every `user_id` column; a longer value can match no stored user. */
+export const MAX_USER_ID_LENGTH = 255;
+
+/** Bounds `app_users.claimed_from`, which every ingest with an anonymous id scans. */
+const MAX_CLAIMED_FROM_ENTRIES = 1000;
+
+/** The Swift SDK sends the UUID in upper case. */
+const ANON_ID_REGEX = /^owl_anon_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Thrown inside the claim transaction so that every reassignment rolls back. */
+class ClaimLimitError extends Error {}
 
 export async function identityRoutes(app: FastifyInstance) {
   app.post<{ Body: IdentityClaimRequest }>(
@@ -24,7 +36,7 @@ export async function identityRoutes(app: FastifyInstance) {
     { preHandler: [requirePermission("events:write")] },
     async (request, reply) => {
       const auth = request.auth;
-      const { anonymous_id, user_id } = request.body;
+      const { anonymous_id, user_id } = request.body ?? ({} as Partial<IdentityClaimRequest>);
 
       // Validate request
       if (!anonymous_id || typeof anonymous_id !== "string") {
@@ -33,6 +45,11 @@ export async function identityRoutes(app: FastifyInstance) {
       if (!user_id || typeof user_id !== "string") {
         return reply.code(400).send({ error: "user_id is required" });
       }
+      for (const [field, value] of Object.entries({ anonymous_id, user_id })) {
+        if (value.length > MAX_USER_ID_LENGTH) {
+          return reply.code(400).send({ error: `${field} must be at most ${MAX_USER_ID_LENGTH} characters` });
+        }
+      }
 
       if (!anonymous_id.startsWith(ANONYMOUS_ID_PREFIX)) {
         return reply
@@ -40,6 +57,12 @@ export async function identityRoutes(app: FastifyInstance) {
           .send({
             error: `anonymous_id must start with "${ANONYMOUS_ID_PREFIX}"`,
           });
+      }
+
+      if (isWebClientKey(auth) && !ANON_ID_REGEX.test(anonymous_id)) {
+        return reply
+          .code(400)
+          .send({ error: `anonymous_id must be "${ANONYMOUS_ID_PREFIX}" followed by a UUID` });
       }
 
       if (user_id.startsWith(ANONYMOUS_ID_PREFIX)) {
@@ -79,7 +102,7 @@ export async function identityRoutes(app: FastifyInstance) {
       // (CLAUDE.md "Identity") was exactly that race — the SDK's setUser
       // beat its own ingest flush and the server returned 404 instead of
       // remembering the mapping.
-      const eventsReassignedCount = await app.db.transaction(async (tx) => {
+      const claimTransaction = app.db.transaction(async (tx) => {
         // Idempotency: if the real user already has this anonymous_id in
         // claimed_from, the merge is done — short-circuit.
         const [existingRealUserRow] = await tx
@@ -95,6 +118,9 @@ export async function identityRoutes(app: FastifyInstance) {
 
         if (existingRealUserRow?.claimed_from?.includes(anonymous_id)) {
           return -1; // sentinel: already claimed
+        }
+        if ((existingRealUserRow?.claimed_from?.length ?? 0) >= MAX_CLAIMED_FROM_ENTRIES) {
+          throw new ClaimLimitError();
         }
 
         // Reassign events user_id from anonymous to real (across all project apps).
@@ -276,7 +302,7 @@ export async function identityRoutes(app: FastifyInstance) {
           // by resolveClaimedUserIds. The ON CONFLICT branch handles the
           // case where a parallel ingest's upsertAppUsers materialises the
           // real-user row between our SELECT above and this INSERT.
-          await tx
+          const [upserted] = await tx
             .insert(appUsers)
             .values({
               project_id,
@@ -294,17 +320,31 @@ export async function identityRoutes(app: FastifyInstance) {
                     WHEN NOT EXISTS (
                       SELECT 1 FROM jsonb_array_elements_text(${appUsers.claimed_from}) elt
                       WHERE elt = ${anonymous_id}
-                    )
+                    ) AND jsonb_array_length(${appUsers.claimed_from}) < ${MAX_CLAIMED_FROM_ENTRIES}
                       THEN ${appUsers.claimed_from} || ${JSON.stringify([anonymous_id])}::jsonb
                     ELSE ${appUsers.claimed_from}
                   END
                 `,
               },
-            });
+            })
+            .returning({ claimed_from: appUsers.claimed_from });
+          if (!upserted.claimed_from?.includes(anonymous_id)) {
+            throw new ClaimLimitError();
+          }
         }
 
         return updatedEvents.length;
       });
+
+      let eventsReassignedCount: number;
+      try {
+        eventsReassignedCount = await claimTransaction;
+      } catch (err) {
+        if (err instanceof ClaimLimitError) {
+          return reply.code(409).send({ error: "Too many anonymous ids are linked to this user" });
+        }
+        throw err;
+      }
 
       if (eventsReassignedCount === -1) {
         return {

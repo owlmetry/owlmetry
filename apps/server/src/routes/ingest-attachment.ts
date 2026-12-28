@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import type { Readable } from "node:stream";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { apps, eventAttachments, events } from "@owlmetry/db";
+import type { Db } from "@owlmetry/db";
 import {
   ATTACHMENT_DOWNLOAD_URL_TTL_SECONDS,
   ATTACHMENT_MAX_FILENAME_LENGTH,
@@ -14,7 +15,7 @@ import type {
   AttachmentUploadRequest,
   AttachmentUploadResponse,
 } from "@owlmetry/shared";
-import { requirePermission } from "../middleware/auth.js";
+import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { attachmentStorage } from "../storage/index.js";
 import { config } from "../config.js";
@@ -28,8 +29,27 @@ import {
 const MAX_UPLOAD_BODY_BYTES = MAX_ATTACHMENT_USER_QUOTA_BYTES + 1024;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
+// A web client key is public, so its reservations have tighter limits.
+const WEB_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const WEB_ATTACHMENT_PENDING_MAX_BYTES = 100 * 1024 * 1024;
+
 function rejection(code: AttachmentRejection["code"], message: string, extras: Partial<AttachmentRejection> = {}): AttachmentRejection {
   return { code, message, ...extras };
+}
+
+/** Bytes an app has reserved but not uploaded yet. */
+async function getPendingUploadBytes(db: Db, appId: string): Promise<number> {
+  const [row] = await db
+    .select({ bytes: sql<string>`coalesce(sum(${eventAttachments.size_bytes}), 0)` })
+    .from(eventAttachments)
+    .where(
+      and(
+        eq(eventAttachments.app_id, appId),
+        isNull(eventAttachments.uploaded_at),
+        isNull(eventAttachments.deleted_at)
+      )
+    );
+  return Number(row.bytes);
 }
 
 export async function ingestAttachmentRoutes(app: FastifyInstance) {
@@ -47,6 +67,7 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "API key must be scoped to an app" });
       }
 
+      const isWebKey = isWebClientKey(auth);
       const body = request.body ?? ({} as Partial<AttachmentUploadRequest>);
       const {
         client_event_id,
@@ -65,6 +86,9 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
         if (typeof user_id !== "string" || user_id.length === 0 || user_id.length > 255) {
           return reply.code(400).send(rejection("invalid_request", "user_id must be a non-empty string of at most 255 chars"));
         }
+      } else if (isWebKey) {
+        // Without a user id the per-user quota does not apply.
+        return reply.code(400).send(rejection("invalid_request", "user_id is required for attachments from web apps"));
       }
       if (
         !original_filename ||
@@ -86,6 +110,9 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
       ) {
         return reply.code(400).send(rejection("invalid_request", "size_bytes must be a positive integer"));
       }
+      if (isWebKey && size_bytes > WEB_ATTACHMENT_MAX_BYTES) {
+        return reply.code(413).send(rejection("invalid_request", `Attachments from web apps are limited to ${WEB_ATTACHMENT_MAX_BYTES} bytes`));
+      }
       if (!sha256 || typeof sha256 !== "string" || !SHA256_RE.test(sha256)) {
         return reply.code(400).send(rejection("invalid_request", "sha256 must be a 64-char lowercase hex string"));
       }
@@ -99,7 +126,7 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "App associated with this API key no longer exists" });
       }
 
-      const [project, usage, existingEvent] = await Promise.all([
+      const [project, usage, existingEvent, pendingBytes] = await Promise.all([
         getProjectWithAttachmentLimits(app.db, appRow.project_id),
         getAttachmentUsage(app.db, appRow.project_id, user_id),
         app.db
@@ -113,6 +140,7 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
           )
           .limit(1)
           .then((rows) => rows[0] ?? null),
+        isWebKey ? getPendingUploadBytes(app.db, appRow.id) : 0,
       ]);
 
       if (!project || project.deleted_at) {
@@ -122,6 +150,9 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
       const limits = resolveAttachmentLimits(project);
 
       if (usage.user && usage.user.usedBytes + size_bytes > limits.userQuotaBytes) {
+        if (isWebKey) {
+          return reply.code(413).send(rejection("user_quota_exhausted", "User attachment quota would be exceeded"));
+        }
         return reply.code(413).send(
           rejection(
             "user_quota_exhausted",
@@ -135,6 +166,9 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
       }
 
       if (usage.project.usedBytes + size_bytes > limits.projectQuotaBytes) {
+        if (isWebKey) {
+          return reply.code(413).send(rejection("quota_exhausted", "Project attachment quota would be exceeded"));
+        }
         return reply.code(413).send(
           rejection(
             "quota_exhausted",
@@ -145,6 +179,10 @@ export async function ingestAttachmentRoutes(app: FastifyInstance) {
             }
           )
         );
+      }
+
+      if (isWebKey && pendingBytes + size_bytes > WEB_ATTACHMENT_PENDING_MAX_BYTES) {
+        return reply.code(413).send(rejection("quota_exhausted", "Too many attachment uploads are pending for this app"));
       }
 
       const resolvedEventId = existingEvent?.id ?? null;

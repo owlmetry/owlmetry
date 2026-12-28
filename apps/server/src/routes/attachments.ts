@@ -10,6 +10,7 @@ import type {
 } from "@owlmetry/shared";
 import {
   requirePermission,
+  requireKeyType,
   getAuthTeamIds,
   hasTeamAccess,
   assertTeamRole,
@@ -217,7 +218,7 @@ export async function attachmentsRoutes(app: FastifyInstance) {
 
   app.delete<{ Params: { id: string } }>(
     "/attachments/:id",
-    { preHandler: [requirePermission("events:write")] },
+    { preHandler: [requirePermission("issues:write"), requireKeyType("agent")] },
     async (request, reply) => {
       const auth = request.auth;
       const [row] = await app.db

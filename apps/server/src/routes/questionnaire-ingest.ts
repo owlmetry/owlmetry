@@ -15,12 +15,13 @@ import type {
   QuestionnaireAnswers,
   QuestionnaireSchema,
 } from "@owlmetry/shared";
-import { requirePermission } from "../middleware/auth.js";
+import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { resolveIngestCountryCode } from "../utils/event-processing.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
+import type { AuthContext } from "../types.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,6 +45,15 @@ async function isUserGloballyDismissed(
     .limit(1);
   const value = row?.properties?.[QUESTIONNAIRES_DISMISSED_PROPERTY];
   return typeof value === "string" && value.length > 0;
+}
+
+/**
+ * A web client key is public, so it must neither read nor change a response
+ * that the same user saved in another app of the project. Other client keys may:
+ * a user can start on one device and finish on another.
+ */
+function isResponseLockedForCaller(auth: AuthContext, callerAppId: string, responseAppId: string): boolean {
+  return isWebClientKey(auth) && responseAppId !== callerAppId;
 }
 
 export async function questionnaireIngestRoutes(app: FastifyInstance) {
@@ -190,6 +200,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         const [existing] = await app.db
           .select({
             id: questionnaireResponses.id,
+            app_id: questionnaireResponses.app_id,
             answers: questionnaireResponses.answers,
             submitted_at: questionnaireResponses.submitted_at,
           })
@@ -204,7 +215,10 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
           )
           .limit(1);
         if (existing) {
-          if (existing.submitted_at !== null) {
+          if (
+            existing.submitted_at !== null ||
+            isResponseLockedForCaller(auth, appRow.id, existing.app_id)
+          ) {
             if (!force) {
               const body: IngestQuestionnaireFetchResponse = { eligible: false, reason: "already_responded" };
               return reply.send(body);
@@ -338,12 +352,13 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
       // path). The existing-row lookup uses WHERE submitted_at IS NULL on
       // the UPDATE below, so a concurrent submission between this SELECT
       // and the upsert still produces a 409 without double-flipping.
-      let existing: { id: string; answers: QuestionnaireAnswers; submitted_at: Date | null } | null = null;
+      let existing: { id: string; app_id: string; answers: QuestionnaireAnswers; submitted_at: Date | null } | null = null;
       if (userId) {
         const [existingRows, dismissed] = await Promise.all([
           app.db
             .select({
               id: questionnaireResponses.id,
+              app_id: questionnaireResponses.app_id,
               answers: questionnaireResponses.answers,
               submitted_at: questionnaireResponses.submitted_at,
             })
@@ -368,13 +383,17 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         if (row) {
           existing = {
             id: row.id,
+            app_id: row.app_id,
             answers: (row.answers as QuestionnaireAnswers) ?? {},
             submitted_at: row.submitted_at,
           };
         }
       }
 
-      if (existing?.submitted_at != null) {
+      if (
+        existing &&
+        (existing.submitted_at !== null || isResponseLockedForCaller(auth, appRow.id, existing.app_id))
+      ) {
         return reply.code(409).send({ error: "Already responded", reason: "already_responded" });
       }
 
@@ -536,7 +555,10 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
               session_id: sql`COALESCE(excluded.session_id, ${questionnaireResponses.session_id})`,
               updated_at: now,
             },
-            setWhere: sql`${questionnaireResponses.submitted_at} IS NULL`,
+            setWhere: and(
+              isNull(questionnaireResponses.submitted_at),
+              isWebClientKey(auth) ? eq(questionnaireResponses.app_id, appRow.id) : undefined,
+            ),
           })
           .returning({
             id: questionnaireResponses.id,
@@ -544,8 +566,8 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             submitted_at: questionnaireResponses.submitted_at,
           });
         if (inserted.length === 0) {
-          // Race: another request already submitted. setWhere blocked the
-          // update; row exists but it's terminal.
+          // Race: another request already submitted (or, for a web key,
+          // another app saved first). setWhere blocked the update.
           return reply.code(409).send({ error: "Already responded", reason: "already_responded" });
         }
         responseRow = inserted[0]!;
