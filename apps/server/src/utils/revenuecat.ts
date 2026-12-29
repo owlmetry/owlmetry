@@ -115,6 +115,11 @@ export interface RevenueCatV2CustomerExpanded {
   attributes?: RevenueCatV2CustomerAttributes;
 }
 
+// V2 line items (subscriptions and purchases) carry the store environment. RC
+// returns both environments from the per-customer endpoints and prices sandbox
+// transactions like real ones, so revenue sums must filter on it.
+export type RevenueCatV2Environment = "production" | "sandbox";
+
 // V2 subscription object. Fields below are the ones we consume — the real
 // response has more (entitlements, store metadata, etc).
 export interface RevenueCatV2Subscription {
@@ -131,6 +136,7 @@ export interface RevenueCatV2Subscription {
   gives_access: boolean;
   store: string;
   ownership: string;
+  environment?: RevenueCatV2Environment;
   // RC pre-computes lifetime USD revenue per subscription as a breakdown
   // (gross = what the customer paid; proceeds = what we received after
   // Apple/Google commission and tax; refunds already netted by RC). We sum
@@ -166,6 +172,7 @@ export interface RevenueCatV2NonSubscription {
   product_id?: string;
   purchased_at?: number;
   store?: string;
+  environment?: RevenueCatV2Environment;
   revenue_in_usd?: {
     gross?: number;
     proceeds?: number;
@@ -788,8 +795,18 @@ export function mapSubscriberToProperties(
 }
 
 /**
+ * Sandbox transactions (TestFlight, Xcode, App Review) carry a full USD price
+ * in RC's API even though no money moved; RC's own charts exclude them. Only an
+ * explicit "sandbox" is dropped, so a line item without the field still counts.
+ */
+function isSandbox(item: { environment?: string }): boolean {
+  return item.environment === "sandbox";
+}
+
+/**
  * Sum a customer's lifetime USD revenue across their V2 subscriptions, using
  * the `gross` leg of RC's revenue breakdown (refunds already netted by RC).
+ * Sandbox subscriptions are excluded.
  * Returns null when the response is missing; otherwise non-negative number
  * (subscriptions without a usable gross contribute 0).
  */
@@ -801,6 +818,7 @@ export function sumLifetimeRevenueUsd(
   if (items.length === 0) return 0;
   let total = 0;
   for (const sub of items) {
+    if (isSandbox(sub)) continue;
     const gross = sub.total_revenue_in_usd?.gross;
     if (typeof gross === "number" && Number.isFinite(gross)) {
       total += gross;
@@ -814,7 +832,7 @@ export function sumLifetimeRevenueUsd(
  * Mirrors `sumLifetimeRevenueUsd` semantics — same `total_revenue_in_usd.gross`
  * shape, missing-fields contribute 0, null when response is absent so callers
  * can distinguish "endpoint unavailable" (don't touch the column) from "user
- * has no non-sub purchases" (contributes 0).
+ * has no non-sub purchases" (contributes 0). Sandbox purchases are excluded.
  */
 export function sumLifetimeRevenueUsdFromNonSubs(
   nonSubscriptions: RevenueCatV2NonSubscriptionsResponse | undefined,
@@ -824,6 +842,7 @@ export function sumLifetimeRevenueUsdFromNonSubs(
   if (items.length === 0) return 0;
   let total = 0;
   for (const purchase of items) {
+    if (isSandbox(purchase)) continue;
     const gross = purchase.revenue_in_usd?.gross;
     if (typeof gross === "number" && Number.isFinite(gross)) {
       total += gross;

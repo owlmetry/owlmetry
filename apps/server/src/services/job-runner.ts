@@ -206,7 +206,12 @@ export class JobRunner {
         .set({ status: finalStatus, result, completed_at: new Date(), ...progressPatch })
         .where(eq(jobRuns.id, run.id));
 
-      if (finalStatus !== "completed" || !result._silent) {
+      // `_alert` marks a run that finished but needs a human (e.g. an
+      // integration that matched nothing). It outranks `_silent`.
+      const warning =
+        finalStatus === "completed" && typeof result._alert === "string" ? result._alert : undefined;
+
+      if (finalStatus !== "completed" || warning || !result._silent) {
         this.sendCompletionEmail({
           jobType: run.job_type,
           status: finalStatus,
@@ -214,6 +219,7 @@ export class JobRunner {
           notify: run.notify,
           triggeredBy: run.triggered_by,
           result,
+          warning,
         }).catch(() => {});
       }
     } catch (err: unknown) {
@@ -284,7 +290,8 @@ export class JobRunner {
   /**
    * Job-completion notifications split along two paths:
    *
-   * - **System jobs that fail** (db_pruning, partition_creation, etc.) email
+   * - **System jobs that fail**, or complete with an `_alert` in their result
+   *   (db_pruning, partition_creation, revenuecat_sync, etc.), email
    *   `SYSTEM_JOBS_ALERT_EMAIL` directly. Recipient is a server-owner alias,
    *   not necessarily a user — kept off the dispatcher so it never reaches
    *   team-member inboxes.
@@ -300,21 +307,25 @@ export class JobRunner {
     triggeredBy: string;
     result?: Record<string, unknown>;
     error?: string;
+    warning?: string;
   }): Promise<void> {
     const meta = JOB_TYPE_META[opts.jobType as JobType];
     const label = meta?.label ?? opts.jobType;
     const isSystemJob = meta?.scope === "system";
     const duration = formatDuration(Date.now() - opts.startedAt);
 
-    // System-job alerts: direct email to the server-owner alias on failure only.
-    // Routine successes are noise — only failed/cancelled runs warrant a page.
-    if (isSystemJob && opts.status !== "completed" && this.systemJobsAlertEmail && this.emailService) {
+    const status = opts.warning ? "completed with warnings" : opts.status;
+    const problem = opts.error ?? opts.warning;
+
+    // System-job alerts: direct email to the server-owner alias. Routine
+    // successes are noise — only failed/cancelled/warning runs warrant a page.
+    if (isSystemJob && status !== "completed" && this.systemJobsAlertEmail && this.emailService) {
       this.emailService
         .sendJobAlert(this.systemJobsAlertEmail, {
           job_type: label,
-          status: opts.status,
+          status,
           duration,
-          error: opts.error,
+          error: problem,
           result: opts.result,
         })
         .catch(() => {});
@@ -325,22 +336,24 @@ export class JobRunner {
     if (opts.notify) {
       const userId = await this.resolveTriggeredByUserId(opts.triggeredBy);
       if (userId && this.notificationDispatcher) {
-        const emoji = jobStatusEmoji(opts.status);
+        const emoji = jobStatusEmoji(status);
         await this.notificationDispatcher
           .enqueue({
             type: "job.completed",
             userIds: [userId],
             payload: {
-              title: `${emoji} ${label} ${opts.status}`,
+              title: `${emoji} ${label} ${status}`,
               body: opts.error
                 ? `Failed after ${duration}: ${opts.error}`
-                : `Finished in ${duration}`,
+                : opts.warning
+                  ? `Finished in ${duration} with warnings: ${opts.warning}`
+                  : `Finished in ${duration}`,
               link: "/dashboard/jobs",
               data: {
                 job_type: label,
-                status: opts.status,
+                status,
                 duration,
-                error: opts.error,
+                error: problem,
                 result: opts.result,
               },
             },

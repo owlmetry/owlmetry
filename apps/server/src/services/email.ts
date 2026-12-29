@@ -50,7 +50,9 @@ function escapeHtml(s: string): string {
 }
 
 export function jobStatusEmoji(status: string): string {
-  return status === "completed" ? "✅" : status === "failed" ? "❌" : "🚫";
+  if (status === "completed") return "✅";
+  if (status === "completed with warnings") return "⚠️";
+  return status === "failed" ? "❌" : "🚫";
 }
 
 /** Project root — 4 levels up from apps/server/src/services/ */

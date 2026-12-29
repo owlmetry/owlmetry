@@ -13,6 +13,10 @@ import {
 
 const MAX_USER_IDS = 10;
 
+// Below this many users, "none of them exist in RevenueCat" is normal for a
+// young project (a few test users who never opened a paywall), so stay quiet.
+const MIN_USERS_FOR_ZERO_MATCH_WARNING = 10;
+
 type ProjectSyncResult = {
   total: number;
   synced: number;
@@ -34,6 +38,7 @@ type ProjectSyncResult = {
   aborted?: boolean;
   abort_reason?: string;
   cancelled_at?: number;
+  warning?: string;
 } & Record<string, unknown>;
 
 /**
@@ -294,6 +299,17 @@ async function syncProject(
     `${attributionEnrichedExisting} enriched, ${attributionMarkedOrganic} marked organic, ` +
     `${attributionSkippedNoAsa} non-ASA. Revenue: ${revenueFilled} filled, ${revenueSkipped} skipped.`,
   );
+
+  // A valid key from the wrong RevenueCat project (e.g. pasted or copied from a
+  // sibling app) authenticates fine and answers 404 for every user. Without
+  // this check that looks like a clean run with zero errors and zero revenue.
+  if (synced === 0 && notFound >= MIN_USERS_FOR_ZERO_MATCH_WARNING) {
+    const warning =
+      `None of the ${total} users were found in RevenueCat project ${rcProjectId}. ` +
+      "The API key probably belongs to a different RevenueCat project.";
+    ctx.log.warn({ projectId, rcProjectId, total, notFound }, `RC sync matched no users: ${warning}`);
+    return buildResult({ warning });
+  }
   return buildResult();
 }
 
@@ -318,7 +334,9 @@ export const revenuecatSyncHandler: JobHandler = async (ctx, params) => {
   const targetProjectId = typeof params.project_id === "string" ? params.project_id : null;
 
   if (targetProjectId) {
-    return await syncProject(ctx, targetProjectId);
+    const result = await syncProject(ctx, targetProjectId);
+    if (result.warning) result._alert = result.warning;
+    return result;
   }
 
   // Fan-out mode (daily schedule). Sweeps every project with an active RC
@@ -347,6 +365,7 @@ export const revenuecatSyncHandler: JobHandler = async (ctx, params) => {
   let projectsFailed = 0;
   const projectsAborted: Array<{ project_id: string; reason: string }> = [];
   const projectsErrored: Array<{ project_id: string; message: string }> = [];
+  const projectsUnmatched: Array<{ project_id: string; warning: string }> = [];
 
   await ctx.updateProgress({
     processed: 0,
@@ -369,6 +388,9 @@ export const revenuecatSyncHandler: JobHandler = async (ctx, params) => {
       if (result.aborted) {
         projectsAborted.push({ project_id: projectId, reason: result.abort_reason ?? "unknown" });
       }
+      if (result.warning) {
+        projectsUnmatched.push({ project_id: projectId, warning: result.warning });
+      }
     } catch (err) {
       projectsFailed++;
       const message = err instanceof Error ? err.message : String(err);
@@ -389,11 +411,20 @@ export const revenuecatSyncHandler: JobHandler = async (ctx, params) => {
   };
   if (projectsAborted.length > 0) result.projects_aborted = projectsAborted;
   if (projectsErrored.length > 0) result.projects_errored = projectsErrored;
+  if (projectsUnmatched.length > 0) {
+    result.projects_unmatched = projectsUnmatched;
+    result._alert = projectsUnmatched.map((p) => `Project ${p.project_id}: ${p.warning}`).join("\n");
+  }
 
   // Silent on routine clean runs — RC fan-out is daily housekeeping; surfacing
-  // every successful sweep would spam the system-jobs alert. Failures and
-  // aborts still report (no `_silent` when those arrays are non-empty).
-  if (projectsFailed === 0 && projectsAborted.length === 0 && aggregate.errors === 0) {
+  // every successful sweep would spam the system-jobs alert. Failures, aborts
+  // and unmatched projects still report (no `_silent` when those are non-empty).
+  if (
+    projectsFailed === 0 &&
+    projectsAborted.length === 0 &&
+    projectsUnmatched.length === 0 &&
+    aggregate.errors === 0
+  ) {
     result._silent = true;
   }
 

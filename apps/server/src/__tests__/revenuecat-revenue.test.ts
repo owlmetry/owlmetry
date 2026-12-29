@@ -58,6 +58,24 @@ describe("sumLifetimeRevenueUsd", () => {
       ),
     ).toBeCloseTo(4.99, 2);
   });
+
+  it("excludes sandbox subscriptions but keeps production and unlabelled ones", () => {
+    expect(
+      sumLifetimeRevenueUsd(
+        subs(
+          { environment: "production", total_revenue_in_usd: { gross: 8.42 } },
+          { environment: "sandbox", total_revenue_in_usd: { gross: 17.01 } },
+          { total_revenue_in_usd: { gross: 1 } },
+        ),
+      ),
+    ).toBeCloseTo(9.42, 2);
+  });
+
+  it("returns 0 (not null) when every subscription is sandbox, so a stale total gets overwritten", () => {
+    expect(
+      sumLifetimeRevenueUsd(subs({ environment: "sandbox", total_revenue_in_usd: { gross: 9.99 } })),
+    ).toBe(0);
+  });
 });
 
 describe("sumLifetimeRevenueUsdFromNonSubs", () => {
@@ -81,6 +99,17 @@ describe("sumLifetimeRevenueUsdFromNonSubs", () => {
       ),
     );
     expect(result).toBeCloseTo(7.77, 2);
+  });
+
+  it("excludes sandbox purchases", () => {
+    expect(
+      sumLifetimeRevenueUsdFromNonSubs(
+        nonSubs(
+          { environment: "sandbox", revenue_in_usd: { gross: 90.8 } },
+          { environment: "production", revenue_in_usd: { gross: 12.1 } },
+        ),
+      ),
+    ).toBeCloseTo(12.1, 2);
   });
 
   it("treats purchases without revenue_in_usd as 0", () => {

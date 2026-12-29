@@ -29,7 +29,7 @@ The API server auto-loads `.env` via dotenv on startup. The web dashboard reads 
 | `NODE_ENV` | `development` | Set to `production` for production deployments. Affects cookie security (`secure` flag) and Next.js behavior. |
 | `WEB_APP_URL` | `http://localhost:3000` | Base URL of the web dashboard. Used for links in invitation emails and redirects. Set to your dashboard URL in production (e.g., `https://yourdomain.com`). |
 | `API_PUBLIC_URL` | `https://api.owlmetry.com` | Public base URL of the API server. Included in attachment upload/download URLs returned to SDKs and the dashboard. Set to your API subdomain when self-hosting. |
-| `SYSTEM_JOBS_ALERT_EMAIL` | (empty) | If set, system job runs send a completion/failure email to this address. Leave empty to disable system-job alerts. |
+| `SYSTEM_JOBS_ALERT_EMAIL` | (empty) | If set, system jobs that fail, are cancelled, or complete with a warning send an email to this address. Leave empty to disable system-job alerts. |
 | `OWLMETRY_ATTACHMENTS_PATH` | `./data/attachments` (dev) / `/opt/owlmetry-attachments` (prod) | Directory on disk where event attachment bytes are stored. Must be writable by the API server process. Exclude from `pg_dump` backups — attachments live on disk, not in Postgres. |
 | `OWLMETRY_ATTACHMENTS_INTERNAL_URI` | (empty) | Optional internal URI prefix used by nginx `X-Accel-Redirect` when serving attachment downloads. See `deploy/attachments-nginx-snippet.conf`. |
 | `APNS_KEY_ID` | (empty) | Apple `.p8` key id (10-char) from Apple Developer → Keys. Required to enable the iOS branch of mobile push deliveries. |

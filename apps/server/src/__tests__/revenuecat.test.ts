@@ -11,7 +11,9 @@ import {
   TEST_SESSION_ID,
   TEST_DB_URL,
   getTokenAndTeamId,
+  makeJobContext,
 } from "./setup.js";
+import { revenuecatSyncHandler } from "../jobs/revenuecat-sync.js";
 import {
   clearRevenueCatLookupMapsCache,
   clearRevenueCatProjectIdCache,
@@ -1980,6 +1982,86 @@ describe("POST /v1/projects/:projectId/integrations/revenuecat/sync/:userId", ()
       cleanup();
     }
   });
+});
+
+// ==========================================================================
+// BULK SYNC JOB: ZERO-MATCH WARNING
+// ==========================================================================
+
+describe("revenuecat_sync job zero-match warning", () => {
+  // The job sleeps 350ms per user, so 10 users need more than vitest's default.
+  const TIMEOUT = 20_000;
+
+  async function insertUsers(count: number) {
+    const client = postgres(TEST_DB_URL, { max: 1 });
+    for (let i = 0; i < count; i++) {
+      await client`
+        INSERT INTO app_users (project_id, user_id, is_anonymous)
+        VALUES (${projectId}, ${`zero_match_user_${i}`}, false)
+      `;
+    }
+    await client.end();
+  }
+
+  it("alerts and is not silent when the daily run finds none of a project's users", async () => {
+    await createRevenueCatIntegration();
+    await insertUsers(10);
+    const cleanup = mockRevenueCatV2({ entitlementsStatus: 404 });
+    try {
+      const result = await revenuecatSyncHandler(makeJobContext(), {});
+      expect(result.not_found).toBe(10);
+      expect(result.errors).toBe(0);
+      expect(result.projects_unmatched).toEqual([
+        { project_id: projectId, warning: expect.stringContaining("different RevenueCat project") },
+      ]);
+      expect(result._alert).toContain(projectId);
+      expect(result._silent).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  }, TIMEOUT);
+
+  it("carries the warning on a manual single-project run", async () => {
+    await createRevenueCatIntegration();
+    await insertUsers(10);
+    const cleanup = mockRevenueCatV2({ entitlementsStatus: 404 });
+    try {
+      const result = await revenuecatSyncHandler(makeJobContext(), { project_id: projectId });
+      expect(result.warning).toContain("None of the 10 users");
+      expect(result._alert).toBe(result.warning);
+    } finally {
+      cleanup();
+    }
+  }, TIMEOUT);
+
+  it("stays silent for a small project with no RevenueCat matches", async () => {
+    await createRevenueCatIntegration();
+    await insertUsers(2);
+    const cleanup = mockRevenueCatV2({ entitlementsStatus: 404 });
+    try {
+      const result = await revenuecatSyncHandler(makeJobContext(), {});
+      expect(result.not_found).toBe(2);
+      expect(result.projects_unmatched).toBeUndefined();
+      expect(result._alert).toBeUndefined();
+      expect(result._silent).toBe(true);
+    } finally {
+      cleanup();
+    }
+  }, TIMEOUT);
+
+  it("stays silent when users match", async () => {
+    await createRevenueCatIntegration();
+    await insertUsers(10);
+    const cleanup = mockRevenueCatV2({});
+    try {
+      const result = await revenuecatSyncHandler(makeJobContext(), {});
+      expect(result.synced).toBe(10);
+      expect(result._alert).toBeUndefined();
+      expect(result._silent).toBe(true);
+    } finally {
+      cleanup();
+    }
+  }, TIMEOUT);
 });
 
 // ==========================================================================

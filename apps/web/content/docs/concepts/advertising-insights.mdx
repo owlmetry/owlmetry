@@ -12,7 +12,7 @@ For v1, the only attribution network populating this surface is **Apple Search A
 Two integrations, both per-project:
 
 1. **Apple Search Ads attribution** — captured for free by the Owlmetry Swift SDK on `Owl.configure()`. No code, no setup. See [Attribution](/docs/concepts/attribution).
-2. **RevenueCat** — the lifetime revenue numbers come from RevenueCat's V2 customer data (`total_revenue_in_usd`, summed across all of a customer's subscriptions, refunds netted by RC). Add a RevenueCat integration under `/dashboard/integrations` for any project where you want revenue rollups.
+2. **RevenueCat** — the lifetime revenue numbers come from RevenueCat's V2 customer data (`total_revenue_in_usd`, summed across all of a customer's subscriptions, refunds netted by RC, sandbox purchases excluded). Add a RevenueCat integration under `/dashboard/integrations` for any project where you want revenue rollups.
 
 The **Apple Ads integration** (Campaign Management API) is what pulls in spend numbers — without it, the dashboard ranks campaigns by revenue alone, with numeric IDs instead of human-readable names and no spend / ROAS / start date / status. With it connected, the same `apple_ads_sync` job that resolves IDs to "Holiday US Campaign" also pulls campaign + ad-group **spend / impressions / taps / installs** from Apple's Reports API into `ad_campaign_lifetime` + `ad_adgroup_lifetime` (filtered by each campaign's `adamId` against your apps' `apple_app_store_id`, so projects sharing an Apple Developer account see only their own campaigns). See [Integrations → Apple Search Ads → Spend & ROAS](/docs/concepts/integrations#spend-roas) for the data flow detail.
 

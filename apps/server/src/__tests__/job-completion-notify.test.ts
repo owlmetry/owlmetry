@@ -9,7 +9,10 @@ import {
   createUserAndGetToken,
   addTeamMember,
   TEST_DB_URL,
+  TestEmailService,
 } from "./setup.js";
+import { createDatabaseConnection } from "@owlmetry/db";
+import { JobRunner, type JobHandler } from "../services/job-runner.js";
 
 let app: FastifyInstance;
 let dbClient: postgres.Sql;
@@ -65,5 +68,48 @@ describe("job completion notification", () => {
     await new Promise((r) => setTimeout(r, 200));
     const inbox = await dbClient`SELECT id FROM notifications WHERE type = 'job.completed'`;
     expect(inbox).toHaveLength(0);
+  });
+});
+
+describe("system job alert email", () => {
+  const ALERT_EMAIL = "ops@owlmetry.com";
+
+  async function runSystemJob(handler: JobHandler): Promise<TestEmailService> {
+    const emailService = new TestEmailService();
+    const runner = new JobRunner({
+      db: createDatabaseConnection(TEST_DB_URL),
+      databaseUrl: TEST_DB_URL,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      emailService,
+      systemJobsAlertEmail: ALERT_EMAIL,
+    });
+    // Must be a real system-scoped type: the alert path keys on JOB_TYPE_META.
+    runner.register("revenuecat_sync", handler);
+    await runner.trigger("revenuecat_sync", { triggeredBy: "schedule" });
+    await new Promise((r) => setTimeout(r, 200));
+    return emailService;
+  }
+
+  it("emails when a completed run carries _alert, even if it is also _silent", async () => {
+    const email = await runSystemJob(async () => ({ _silent: true, _alert: "Project x matched nothing" }));
+    expect(email.lastJobAlertEmail).toBe(ALERT_EMAIL);
+    expect(email.lastJobAlertParams).toMatchObject({
+      status: "completed with warnings",
+      error: "Project x matched nothing",
+    });
+    const [run] = await dbClient`SELECT status FROM job_runs WHERE job_type = 'revenuecat_sync'`;
+    expect(run.status).toBe("completed");
+  });
+
+  it("does not email for a routine completed run", async () => {
+    const email = await runSystemJob(async () => ({ synced: 3 }));
+    expect(email.lastJobAlertEmail).toBe("");
+  });
+
+  it("still emails when a run fails", async () => {
+    const email = await runSystemJob(async () => {
+      throw new Error("boom");
+    });
+    expect(email.lastJobAlertParams).toMatchObject({ status: "failed", error: "boom" });
   });
 });
