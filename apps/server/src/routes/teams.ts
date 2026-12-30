@@ -9,7 +9,7 @@ import type {
   UpdateTeamRequest,
   UpdateTeamMemberRoleRequest,
 } from "@owlmetry/shared";
-import { requireAuth, getTeamRole, assertTeamRole } from "../middleware/auth.js";
+import { requireAuth, requireKeyType, getTeamRole, assertTeamRole } from "../middleware/auth.js";
 import { getPendingInvitations } from "./invitations.js";
 import { logAuditEvent } from "../utils/audit.js";
 import type { UserContext } from "../types.js";
@@ -118,7 +118,7 @@ export async function teamsRoutes(app: FastifyInstance) {
   // Get team details with members
   app.get<{ Params: { teamId: string } }>(
     "/teams/:teamId",
-    { preHandler: requireAuth },
+    { preHandler: [requireAuth, requireKeyType("agent")] },
     async (request, reply) => {
       const auth = request.auth;
       const { teamId } = request.params;
@@ -362,7 +362,7 @@ export async function teamsRoutes(app: FastifyInstance) {
   // List team members
   app.get<{ Params: { teamId: string } }>(
     "/teams/:teamId/members",
-    { preHandler: requireAuth },
+    { preHandler: [requireAuth, requireKeyType("agent")] },
     async (request, reply) => {
       const auth = request.auth;
       const { teamId } = request.params;

@@ -14,7 +14,7 @@ import {
   type AdsAdGroupsResponse,
   type AdsLeavesResponse,
 } from "@owlmetry/shared";
-import { requirePermission, assertTeamRole, getAuthTeamIds } from "../middleware/auth.js";
+import { requirePermission, requireKeyType, assertTeamRole, getAuthTeamIds } from "../middleware/auth.js";
 import { resolveProject } from "../utils/project.js";
 import { formatManualTriggeredBy } from "../utils/integrations.js";
 import { paidTierPredicate } from "../utils/billing-sql.js";
@@ -571,7 +571,7 @@ export async function adsRoutes(app: FastifyInstance) {
   // per user) + Apple Ads sync (resolves unresolved ASA IDs to readable names).
   app.post<{ Params: { projectId: string } }>(
     "/ads/sync",
-    { preHandler: requirePermission("users:write") },
+    { preHandler: [requirePermission("users:write"), requireKeyType("agent")] },
     async (request, reply) => {
       const { projectId } = request.params;
       const project = await resolveProject(app, projectId, request.auth, reply);

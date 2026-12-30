@@ -41,7 +41,7 @@ describe("GET /v1/apps", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.apps).toHaveLength(3);
+    expect(body.apps).toHaveLength(4);
     const appleApp = body.apps.find((a: any) => a.platform === "apple");
     expect(appleApp.name).toBe("Test App");
     expect(appleApp.client_secret).toBe(TEST_CLIENT_KEY);
@@ -303,7 +303,7 @@ describe("POST /v1/apps", () => {
       headers: { authorization: `Bearer ${token}` },
     });
 
-    expect(res.json().apps).toHaveLength(4);
+    expect(res.json().apps).toHaveLength(5);
   });
 
   it("cannot create app under a deleted project", async () => {
@@ -435,7 +435,7 @@ describe("DELETE /v1/apps/:id", () => {
       headers: { authorization: `Bearer ${token}` },
     });
 
-    expect(listRes.json().apps).toHaveLength(2);
+    expect(listRes.json().apps).toHaveLength(3);
   });
 
   it("returns 404 for non-existent app", async () => {

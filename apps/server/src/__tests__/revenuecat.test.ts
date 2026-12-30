@@ -2080,8 +2080,8 @@ describe("POST /v1/identity/properties", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().updated).toBe(true);
-    expect(res.json().properties).toEqual({ plan: "premium", org: "acme" });
+    expect(res.json()).toEqual({ updated: true, properties: {} }); // client keys get no echo
+    expect(await getUserProperties("user_1")).toEqual({ plan: "premium", org: "acme" });
   });
 
   it("merges properties without overwriting existing keys", async () => {
@@ -2102,7 +2102,7 @@ describe("POST /v1/identity/properties", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().properties).toEqual({ plan: "premium", org: "acme", role: "admin" });
+    expect(await getUserProperties("user_1")).toEqual({ plan: "premium", org: "acme", role: "admin" });
   });
 
   it("removes properties when value is empty string", async () => {
@@ -2123,7 +2123,7 @@ describe("POST /v1/identity/properties", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().properties).toEqual({ plan: "free" }); // org removed
+    expect(await getUserProperties("user_1")).toEqual({ plan: "free" }); // org removed
   });
 
   it("creates app_users row if user does not exist", async () => {

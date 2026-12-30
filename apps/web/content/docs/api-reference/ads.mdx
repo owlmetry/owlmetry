@@ -191,7 +191,7 @@ Same as campaigns. (No `leaf_type` filter — the response always includes both.
 
 Manually trigger a refresh of advertising insights for the project. Fires `revenuecat_sync` (refreshes lifetime revenue per user) and `apple_ads_sync` (resolves any unresolved ASA IDs to readable names AND pulls campaign + ad-group spend / impressions / taps / installs from Apple's Reports API into `ad_campaign_lifetime` + `ad_adgroup_lifetime`) in parallel.
 
-**Auth required:** Yes (`users:write`, **admin role**)
+**Auth required:** Yes (agent API key with `users:write` permission, or JWT with **admin role**). Client and import keys receive `403`.
 
 ### Response
 

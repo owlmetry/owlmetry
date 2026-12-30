@@ -8,7 +8,7 @@ import type {
   AcceptInvitationRequest,
   TeamInvitationResponse,
 } from "@owlmetry/shared";
-import { requireAuth, getTeamRole, assertTeamRole } from "../middleware/auth.js";
+import { requireAuth, requireKeyType, getTeamRole, assertTeamRole } from "../middleware/auth.js";
 import { logAuditEvent } from "../utils/audit.js";
 import { config } from "../config.js";
 
@@ -245,7 +245,7 @@ export async function invitationRoutes(app: FastifyInstance) {
   // List pending invitations for a team
   app.get<{ Params: { teamId: string } }>(
     "/teams/:teamId/invitations",
-    { preHandler: requireAuth },
+    { preHandler: [requireAuth, requireKeyType("agent")] },
     async (request, reply) => {
       const auth = request.auth;
       const { teamId } = request.params;

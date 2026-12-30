@@ -55,7 +55,7 @@ Errors with "Attachment has not finished uploading yet" if the client aborted mi
 owlmetry attachments delete <id>
 ```
 
-Soft-deletes the attachment. The disk bytes are reclaimed by the `attachment_cleanup` [background job](/docs/concepts/background-jobs) 7 days later.
+Soft-deletes the attachment. The disk bytes are reclaimed by the `attachment_cleanup` [background job](/docs/concepts/background-jobs) 7 days later. The agent key of the CLI profile needs the `issues:write` permission.
 
 ## Usage and Quotas
 

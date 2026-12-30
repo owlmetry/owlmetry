@@ -65,7 +65,25 @@ import type {
 } from "../services/notifications/types.js";
 import type { NotificationType } from "@owlmetry/shared";
 
-export const TEST_DB_URL = "postgres://localhost:5432/owlmetry_test";
+const TEST_DB_NAME_PREFIX = "owlmetry_test";
+
+/**
+ * Resolves the database the suite runs against. The suite deletes every row, so
+ * any database whose name does not start with "owlmetry_test" is refused.
+ */
+export function resolveTestDbUrl(raw: string | undefined): string {
+  const url = raw || `postgres://localhost:5432/${TEST_DB_NAME_PREFIX}`;
+  const name = new URL(url).pathname.slice(1);
+  if (!name.startsWith(TEST_DB_NAME_PREFIX)) {
+    throw new Error(`Test database name must start with "${TEST_DB_NAME_PREFIX}", got "${name}"`);
+  }
+  return url;
+}
+
+/** Set OWLMETRY_TEST_DATABASE_URL to give a worktree its own database. Every test file must connect through this. */
+export const TEST_DB_URL = resolveTestDbUrl(
+  process.env.OWLMETRY_TEST_DATABASE_URL ?? process.env.TEST_DATABASE_URL,
+);
 
 export const TEST_CLIENT_KEY =
   "owl_client_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -77,9 +95,11 @@ export const TEST_BACKEND_CLIENT_KEY =
   "owl_client_dddddddddddddddddddddddddddddddddddddddddddddd";
 export const TEST_ANDROID_CLIENT_KEY =
   "owl_client_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+export const TEST_WEB_CLIENT_KEY = "owl_client_" + "1".repeat(46);
 export const TEST_IMPORT_KEY =
   "owl_import_ffffffffffffffffffffffffffffffffffffffffffffffff";
 export const TEST_ANDROID_BUNDLE_ID = "com.owlmetry.test.android";
+export const TEST_WEB_BUNDLE_ID = "app.owlmetry.test";
 export const TEST_BUNDLE_ID = "com.owlmetry.test";
 export const TEST_SESSION_ID = "00000000-0000-0000-0000-000000000001";
 export const TEST_USER = {
@@ -660,6 +680,34 @@ export async function seedTestData() {
     )
   `;
 
+  // Separate project for web app
+  const [webProject] = await client`
+    INSERT INTO projects (team_id, name, slug, color)
+    VALUES (${team.id}, 'Test Web Project', 'test-web-project', '#0ea5e9')
+    RETURNING id
+  `;
+
+  // Web app
+  const [webApp] = await client`
+    INSERT INTO apps (team_id, project_id, name, platform, bundle_id)
+    VALUES (${team.id}, ${webProject.id}, 'Test Web App', 'web', ${TEST_WEB_BUNDLE_ID})
+    RETURNING id
+  `;
+
+  // Web client key (events:write + users:write, scoped to web app)
+  await client`
+    INSERT INTO api_keys (secret, key_type, app_id, team_id, name, created_by, permissions)
+    VALUES (
+      ${TEST_WEB_CLIENT_KEY},
+      'client',
+      ${webApp.id},
+      ${team.id},
+      'Test Web Client Key',
+      ${user.id},
+      ${JSON.stringify(["events:write", "users:write"])}::jsonb
+    )
+  `;
+
   // Import key (events:write + users:write, scoped to apple app)
   await client`
     INSERT INTO api_keys (secret, key_type, app_id, team_id, name, created_by, permissions)
@@ -700,6 +748,8 @@ export async function seedTestData() {
     backendAppId: backendApp.id,
     androidProjectId: androidProject.id,
     androidAppId: androidApp.id,
+    webProjectId: webProject.id,
+    webAppId: webApp.id,
   };
 }
 

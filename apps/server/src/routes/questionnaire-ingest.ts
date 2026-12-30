@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { apps, questionnaires, questionnaireResponses, appUsers } from "@owlmetry/db";
 import {
   ALLOWED_ENVIRONMENTS_FOR_PLATFORM,
@@ -15,12 +16,14 @@ import type {
   QuestionnaireAnswers,
   QuestionnaireSchema,
 } from "@owlmetry/shared";
-import { requirePermission } from "../middleware/auth.js";
+import { isWebClientKey, requirePermission } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { resolveIngestCountryCode } from "../utils/event-processing.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
+import { allowIngestNotification } from "../utils/notification-throttle.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
+import type { AuthContext } from "../types.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,6 +47,28 @@ async function isUserGloballyDismissed(
     .limit(1);
   const value = row?.properties?.[QUESTIONNAIRES_DISMISSED_PROPERTY];
   return typeof value === "string" && value.length > 0;
+}
+
+/**
+ * A web client key is public, so it must neither read nor change a response
+ * that the same user saved in another app of the project. Other client keys may:
+ * a user can start on one device and finish on another.
+ */
+function isResponseLockedForCaller(auth: AuthContext, callerAppId: string, responseAppId: string): boolean {
+  return isWebClientKey(auth) && responseAppId !== callerAppId;
+}
+
+/**
+ * `app_id` of a draft after a save by `callerAppId`. A draft of a web app moves
+ * to the app that saves into it; otherwise the web key could still read those
+ * answers. A web key reaches only its own drafts, so for it nothing changes.
+ * Drafts of other apps keep their app. Evaluated in the UPDATE itself, so a
+ * concurrent save cannot make it stale.
+ */
+function responseAppIdAfterSave(callerAppId: string): SQL {
+  return sql`CASE WHEN EXISTS (
+    SELECT 1 FROM ${apps} WHERE ${apps.id} = ${questionnaireResponses.app_id} AND ${apps.platform} = 'web'
+  ) THEN ${callerAppId}::uuid ELSE ${questionnaireResponses.app_id} END`;
 }
 
 export async function questionnaireIngestRoutes(app: FastifyInstance) {
@@ -190,6 +215,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         const [existing] = await app.db
           .select({
             id: questionnaireResponses.id,
+            app_id: questionnaireResponses.app_id,
             answers: questionnaireResponses.answers,
             submitted_at: questionnaireResponses.submitted_at,
           })
@@ -204,7 +230,10 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
           )
           .limit(1);
         if (existing) {
-          if (existing.submitted_at !== null) {
+          if (
+            existing.submitted_at !== null ||
+            isResponseLockedForCaller(auth, appRow.id, existing.app_id)
+          ) {
             if (!force) {
               const body: IngestQuestionnaireFetchResponse = { eligible: false, reason: "already_responded" };
               return reply.send(body);
@@ -338,12 +367,13 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
       // path). The existing-row lookup uses WHERE submitted_at IS NULL on
       // the UPDATE below, so a concurrent submission between this SELECT
       // and the upsert still produces a 409 without double-flipping.
-      let existing: { id: string; answers: QuestionnaireAnswers; submitted_at: Date | null } | null = null;
+      let existing: { id: string; app_id: string; answers: QuestionnaireAnswers; submitted_at: Date | null } | null = null;
       if (userId) {
         const [existingRows, dismissed] = await Promise.all([
           app.db
             .select({
               id: questionnaireResponses.id,
+              app_id: questionnaireResponses.app_id,
               answers: questionnaireResponses.answers,
               submitted_at: questionnaireResponses.submitted_at,
             })
@@ -368,13 +398,17 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         if (row) {
           existing = {
             id: row.id,
+            app_id: row.app_id,
             answers: (row.answers as QuestionnaireAnswers) ?? {},
             submitted_at: row.submitted_at,
           };
         }
       }
 
-      if (existing?.submitted_at != null) {
+      if (
+        existing &&
+        (existing.submitted_at !== null || isResponseLockedForCaller(auth, appRow.id, existing.app_id))
+      ) {
         return reply.code(409).send({ error: "Already responded", reason: "already_responded" });
       }
 
@@ -434,6 +468,10 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
       const schemaSnapshot = isComplete ? structuredClone(schema) : null;
       const prevSubmittedAt = existing?.submitted_at ?? null;
 
+      // Repeats isResponseLockedForCaller inside the writes: another app can
+      // save into the row, and take it over, after the SELECT above.
+      const notLockedForCaller = isWebClientKey(auth) ? eq(questionnaireResponses.app_id, appRow.id) : undefined;
+
       let responseRow: { id: string; created_at: Date; submitted_at: Date | null } | null = null;
 
       if (existing) {
@@ -443,6 +481,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
         const [updated] = await app.db
           .update(questionnaireResponses)
           .set({
+            app_id: responseAppIdAfterSave(appRow.id),
             answers: answersToPersist,
             ...(isComplete
               ? {
@@ -468,6 +507,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             and(
               eq(questionnaireResponses.id, existing.id),
               isNull(questionnaireResponses.submitted_at),
+              notLockedForCaller,
             ),
           )
           .returning({
@@ -476,8 +516,9 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             submitted_at: questionnaireResponses.submitted_at,
           });
         if (!updated) {
-          // The row was flipped to submitted by a concurrent request between
-          // our SELECT and our UPDATE. Treat as already_responded.
+          // Between our SELECT and our UPDATE, a concurrent request submitted
+          // the row (or, for a web key, another app took it over). Treat as
+          // already_responded.
           return reply.code(409).send({ error: "Already responded", reason: "already_responded" });
         }
         responseRow = updated;
@@ -518,6 +559,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             ],
             targetWhere: sql`${questionnaireResponses.deleted_at} IS NULL AND ${questionnaireResponses.user_id} IS NOT NULL`,
             set: {
+              app_id: responseAppIdAfterSave(appRow.id),
               answers: sql`${questionnaireResponses.answers} || excluded.answers`,
               submitted_at: sql`CASE WHEN ${questionnaireResponses.submitted_at} IS NULL AND excluded.submitted_at IS NOT NULL THEN excluded.submitted_at ELSE ${questionnaireResponses.submitted_at} END`,
               status: sql`CASE WHEN ${questionnaireResponses.submitted_at} IS NULL AND excluded.submitted_at IS NOT NULL THEN excluded.status ELSE ${questionnaireResponses.status} END`,
@@ -536,7 +578,7 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
               session_id: sql`COALESCE(excluded.session_id, ${questionnaireResponses.session_id})`,
               updated_at: now,
             },
-            setWhere: sql`${questionnaireResponses.submitted_at} IS NULL`,
+            setWhere: and(isNull(questionnaireResponses.submitted_at), notLockedForCaller),
           })
           .returning({
             id: questionnaireResponses.id,
@@ -544,8 +586,8 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
             submitted_at: questionnaireResponses.submitted_at,
           });
         if (inserted.length === 0) {
-          // Race: another request already submitted. setWhere blocked the
-          // update; row exists but it's terminal.
+          // Race: another request already submitted (or, for a web key,
+          // another app saved first). setWhere blocked the update.
           return reply.code(409).send({ error: "Already responded", reason: "already_responded" });
         }
         responseRow = inserted[0]!;
@@ -556,8 +598,11 @@ export async function questionnaireIngestRoutes(app: FastifyInstance) {
       // (e.g., a draft save that left submitted_at alone) does NOT trigger
       // the notification.
       const wasSubmitted = prevSubmittedAt === null && responseRow.submitted_at !== null;
+      const shouldNotify = wasSubmitted && !isDev;
 
-      if (wasSubmitted && !isDev) {
+      if (shouldNotify && appRow.platform === "web" && !allowIngestNotification(appRow.id, "questionnaire.response_new")) {
+        request.log.warn({ app_id: appRow.id, type: "questionnaire.response_new" }, "notification storm limit reached");
+      } else if (shouldNotify) {
         const summary = summarizeAnswers(schema, answersToPersist);
         resolveTeamMemberUserIds(app.db, appRow.team_id)
           .then((userIds) => {

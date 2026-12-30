@@ -56,7 +56,7 @@ export function registerAttachmentsTools(
     "delete-attachment",
     {
       description:
-        "Soft-delete an event attachment. Hard-deleted from disk 7 days later by the attachment_cleanup job. Use once a bug is confirmed resolved to free the project's storage quota.",
+        "Soft-delete an event attachment. Hard-deleted from disk 7 days later by the attachment_cleanup job. Use once a bug is confirmed resolved to free the project's storage quota. Requires the `issues:write` permission.",
       inputSchema: {
         attachment_id: z.string().uuid().describe("The attachment id"),
       },

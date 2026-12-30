@@ -53,6 +53,8 @@ Authorization: Bearer owl_client_...
 }
 ```
 
+A client key can write properties but cannot read them back: the response always contains an empty `properties` object. See the [API reference](/docs/api-reference/identity#post-v1identityproperties).
+
 ## Limits
 
 | Limit | Value |
@@ -77,12 +79,17 @@ Use **user properties** for data that describes the user and changes infrequentl
 
 When an anonymous user is claimed (Swift `Owl.setUser()`, or direct `POST /v1/identity/claim`), properties from the anonymous user are merged into the real user. The real user's existing values take precedence on key conflicts.
 
+Properties that arrive for an anonymous ID after its claim are written to the real user.
+
 ## Reserved Namespaces
 
 Some property keys are populated by Owlmetry itself and should not be written manually from your app code. Overwriting them is allowed (properties are just strings), but you'll collide with the values integrations and attribution write.
 
+The client key of a `web` app is the exception. It is public, so the server rejects a request that sets or deletes `attribution_source` or any key that starts with `_`, `rc_`, or `asa_` (`400`).
+
 | Prefix / Key | Populated by | Purpose |
 |---|---|---|
+| `_*` | Owlmetry server | Internal flags, such as the global questionnaire opt-out |
 | `rc_*` | [RevenueCat integration](/docs/concepts/integrations) | Subscription status, plan, entitlements, billing period |
 | `attribution_source` | Attribution subsystem | Which network attributed the install (`apple_search_ads`, `none`, `apple_test_install`). The `apple_test_install` value is set with **no** `asa_*` fields when Apple returns its non-production fixture — TestFlight, Xcode-deployed dev builds, or the simulator. |
 | `asa_*_id` / `asa_claim_type` | Swift SDK ([auto-captured](/docs/sdks/swift/configuration#apple-search-ads-attribution)) | Apple Search Ads IDs (campaign, ad group, keyword, ad, creative set) plus claim type, resolved from Apple's AdServices API |

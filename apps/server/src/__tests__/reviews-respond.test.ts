@@ -16,11 +16,9 @@ import {
   seedTestData,
   getTokenAndTeamId,
   createAgentKey,
+  TEST_DB_URL,
 } from "./setup.js";
 import { clearAppStoreConnectTokenCache } from "../utils/app-store-connect/client.js";
-
-const TEST_DB_URL =
-  process.env.TEST_DATABASE_URL || "postgresql://localhost:5432/owlmetry_test";
 
 let app: FastifyInstance;
 let dbClient: postgres.Sql;

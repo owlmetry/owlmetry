@@ -10,9 +10,10 @@ import {
 } from "@owlmetry/shared";
 import type { IngestFeedbackRequest } from "@owlmetry/shared";
 import { requirePermission } from "../middleware/auth.js";
-import { rateLimit } from "../middleware/rate-limit.js";
+import { createRateLimit } from "../middleware/rate-limit.js";
 import { resolveIngestCountryCode } from "../utils/event-processing.js";
 import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
+import { allowIngestNotification } from "../utils/notification-throttle.js";
 import { resolveTeamMemberUserIds } from "../utils/team-members.js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,7 +29,7 @@ function trimOrNull(value: string | null | undefined, max: number): string | nul
 export async function feedbackIngestRoutes(app: FastifyInstance) {
   app.post<{ Body: IngestFeedbackRequest }>(
     "/feedback",
-    { preHandler: [requirePermission("events:write"), rateLimit] },
+    { preHandler: [requirePermission("events:write"), createRateLimit("feedback")] },
     async (request, reply) => {
       const auth = request.auth;
       if (auth.type !== "api_key") {
@@ -148,7 +149,9 @@ export async function feedbackIngestRoutes(app: FastifyInstance) {
         .returning({ id: feedback.id, created_at: feedback.created_at });
 
       // Production-only — dev feedback shouldn't ping the team.
-      if (!isDev) {
+      if (!isDev && appRow.platform === "web" && !allowIngestNotification(appRow.id, "feedback.new")) {
+        request.log.warn({ app_id: appRow.id, type: "feedback.new" }, "notification storm limit reached");
+      } else if (!isDev) {
         const submitterLabel = submitterName ?? submitterEmailRaw ?? "Someone";
         const snippet = rawMessage.length > 200 ? rawMessage.slice(0, 200) + "…" : rawMessage;
         resolveTeamMemberUserIds(app.db, appRow.team_id)

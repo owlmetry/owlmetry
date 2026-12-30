@@ -1,6 +1,6 @@
 import type { Db } from "@owlmetry/db";
 import type { FastifyInstance } from "fastify";
-import type { TeamRole, Permission, ApiKeyType } from "@owlmetry/shared";
+import type { AppPlatform, TeamRole, Permission, ApiKeyType } from "@owlmetry/shared";
 import type { EmailService } from "./services/email.js";
 import type { JobRunner } from "./services/job-runner.js";
 import type { NotificationDispatcher } from "./services/notifications/dispatcher.js";
@@ -25,6 +25,8 @@ export interface ApiKeyContext {
   key_id: string;
   key_type: ApiKeyType;
   app_id: string | null;
+  /** Platform of the key's app; null for keys without an app. */
+  app_platform: AppPlatform | null;
   team_id: string;
   created_by: string;
   permissions: Permission[];

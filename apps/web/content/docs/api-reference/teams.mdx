@@ -5,6 +5,8 @@ description: Team management endpoints — create, rename, delete teams, invite 
 
 Team management, invitations, role management, and audit logs. All team routes require JWT authentication (user-only, not API key accessible) unless otherwise noted.
 
+An agent API key can read the details, members, and invitations of its own team. It receives `403` for any other team. Client and import keys receive `403` on every team route.
+
 ## POST /v1/teams
 
 Create a new team. The creating user becomes the owner.
@@ -34,7 +36,7 @@ The `slug` must match `^[a-z0-9-]+$`. Returns `409` if a team with the same slug
 
 Get team details including members and pending invitations.
 
-**Auth required:** Yes (JWT only, member role minimum)
+**Auth required:** Yes (agent API key of the same team, or JWT with member role minimum)
 
 ```json
 // Response (200)
@@ -113,7 +115,7 @@ Cannot delete your only team. Returns `400` if the user has no other team member
 
 List all members of a team.
 
-**Auth required:** Yes (JWT only, member role minimum)
+**Auth required:** Yes (agent API key of the same team, or JWT with member role minimum)
 
 ```json
 // Response (200)
@@ -230,7 +232,7 @@ Returns `409` if the email is already a team member.
 
 List pending invitations for a team.
 
-**Auth required:** Yes (JWT only, member role minimum)
+**Auth required:** Yes (agent API key of the same team, or JWT with member role minimum)
 
 ```json
 // Response (200)

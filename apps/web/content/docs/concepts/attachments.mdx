@@ -43,6 +43,8 @@ Checks happen at reserve time against the client-declared `size_bytes`, before b
 
 Reservations without a `user_id` (common on backends that don't track end-users) skip the per-user check and are bounded only by the project quota.
 
+Web apps must send a `user_id`. They are also limited to 10 MiB per file and 100 MiB of pending uploads per app, because their client key is public. See [Limits for web apps](/docs/api-reference/attachments#limits-for-web-apps).
+
 ## SDK usage
 
 **Swift:**
@@ -95,7 +97,7 @@ owlmetry attachments usage --project <project-id>
 
 - `list-attachments` — filter by event, issue, or project.
 - `get-attachment` — metadata plus a 60-second signed download URL.
-- `delete-attachment` — soft-delete to free quota.
+- `delete-attachment` — soft-delete to free quota (needs `issues:write`).
 - `get-project-attachment-usage` — check quota headroom before recommending re-runs.
 
 Downloads use short-lived (60s) HMAC-signed URLs. In production the server uses nginx `X-Accel-Redirect` to stream the bytes directly from disk — the Node process never holds the file in memory.

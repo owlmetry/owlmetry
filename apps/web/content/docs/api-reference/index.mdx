@@ -67,7 +67,7 @@ Common HTTP status codes:
 | 401 | Unauthorized -- missing or invalid credentials |
 | 403 | Forbidden -- insufficient permissions or role |
 | 404 | Not found -- resource does not exist or is not accessible |
-| 409 | Conflict -- duplicate resource (e.g., slug already exists) |
+| 409 | Conflict -- duplicate resource (e.g., slug already exists) or a limit on linked records |
 | 410 | Gone -- invitation expired or already accepted |
 | 429 | Rate limited -- too many requests |
 
@@ -92,13 +92,37 @@ Pass the `cursor` value as a query parameter to fetch the next page. Default pag
 
 ## Rate Limiting
 
-The ingest and events endpoints use an in-memory token bucket rate limiter:
+The SDK endpoints (ingest, identity, feedback, questionnaires, attachments) and the event and attachment list endpoints use an in-memory token bucket rate limiter. The limit depends on the caller:
 
-- **100 tokens max** per identity (API key, user, or IP)
-- **10 tokens refilled per second**
-- One token consumed per request
+| Caller | Bucket | Burst | Refill |
+|--------|--------|-------|--------|
+| User (JWT) | One per user | 100 | 10 per second |
+| API key, except a web client key | One per key | 100 | 10 per second |
 
-When the limit is exceeded, the server returns `429 Too Many Requests` with a `Retry-After: 1` header.
+Each request costs one token.
+
+The `/v1/identity/*` endpoints are limited for [web client keys](#web-client-keys) only. Calls with any other key have no limit there and take no tokens.
+
+When a limit is exceeded, the server returns `429 Too Many Requests` with the body `{ "error": "Rate limit exceeded" }`. The `Retry-After` header holds the whole number of seconds until the request can succeed.
+
+### Web client keys
+
+The client key of a `web` app is public: every visitor of the site shares it, and anyone can read it in the page source. A request with such a key must pass every bucket below that applies. No token is taken unless all of them pass.
+
+| Endpoints | Per visitor IP | Per key |
+|-----------|----------------|---------|
+| `POST /v1/ingest`, questionnaires, attachment upload (`PUT`) | 100, refill 10 per second | General ceiling only |
+| `POST /v1/identity/claim`, `POST /v1/identity/properties` | 30, refill 1 per second | 200, refill 20 per second |
+| `POST /v1/feedback` | 5, refill 1 per minute | 30, refill 1 per 5 seconds |
+| `POST /v1/ingest/attachment` | 20, refill 1 per 10 seconds | 60, refill 1 per second |
+| **General ceiling**, all of the above together | -- | 1000, refill 100 per second |
+
+- An ingest request with a web client key costs one token per 20 events, rounded up. A full batch of 100 events costs 5 tokens.
+- The per-visitor buckets exist only when the server knows the visitor's address. Self-hosted servers must [configure a client IP header](/docs/self-hosting/configuration#client-ip-and-rate-limits) for this. Without it, only the per-key limits apply and all visitors share them.
+- IPv6 visitors are grouped by their `/56` prefix.
+- The general ceiling is set by `RATE_LIMIT_WEB_KEY_MULTIPLIER`.
+
+Rate-limited responses carry an `X-RateLimit-Scope` header: `key+ip` when a per-visitor bucket was checked, otherwise `key`.
 
 ## Data Mode
 

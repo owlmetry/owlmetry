@@ -2,25 +2,39 @@ import type { FastifyInstance } from "fastify";
 import { and, eq } from "drizzle-orm";
 import { appUsers } from "@owlmetry/db";
 import {
+  ATTRIBUTION_SOURCE_PROPERTY,
   MAX_USER_PROPERTY_KEY_LENGTH,
   MAX_USER_PROPERTY_VALUE_LENGTH,
   MAX_USER_PROPERTIES_COUNT,
 } from "@owlmetry/shared";
 import type { SetUserPropertiesRequest, SetUserPropertiesResponse } from "@owlmetry/shared";
-import { requirePermission } from "../middleware/auth.js";
+import { isWebClientKey, requirePermission } from "../middleware/auth.js";
+import { createRateLimit } from "../middleware/rate-limit.js";
+import { resolveClaimedUserIds } from "../utils/claimed-identity.js";
 import { mergeUserProperties } from "../utils/user-properties.js";
 import { resolveProjectIdFromApp } from "../utils/project.js";
+import { MAX_USER_ID_LENGTH } from "./identity.js";
+
+/** Prefixes the server, the integrations and the mobile SDKs own (internal flags, RevenueCat, Apple Search Ads). */
+const RESERVED_PROPERTY_PREFIXES = ["_", "rc_", "asa_"];
+
+function isReservedPropertyKey(key: string): boolean {
+  return key === ATTRIBUTION_SOURCE_PROPERTY || RESERVED_PROPERTY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
 
 export async function userPropertiesRoutes(app: FastifyInstance) {
   app.post<{ Body: SetUserPropertiesRequest }>(
     "/identity/properties",
-    { preHandler: [requirePermission("users:write")] },
+    { preHandler: [requirePermission("users:write"), createRateLimit("identity")] },
     async (request, reply) => {
       const auth = request.auth;
-      const { user_id, properties } = request.body;
+      const { user_id: incomingUserId, properties } = request.body ?? ({} as Partial<SetUserPropertiesRequest>);
 
-      if (!user_id || typeof user_id !== "string") {
+      if (!incomingUserId || typeof incomingUserId !== "string") {
         return reply.code(400).send({ error: "user_id is required" });
+      }
+      if (incomingUserId.length > MAX_USER_ID_LENGTH) {
+        return reply.code(400).send({ error: `user_id must be at most ${MAX_USER_ID_LENGTH} characters` });
       }
 
       if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
@@ -30,12 +44,16 @@ export async function userPropertiesRoutes(app: FastifyInstance) {
       // Validate keys and values, separate sets from deletes
       const toSet: Record<string, string> = {};
       const toDelete: string[] = [];
+      const rejectReservedKeys = isWebClientKey(auth);
       for (const [key, value] of Object.entries(properties)) {
         if (typeof key !== "string" || key.length === 0) {
           return reply.code(400).send({ error: "Property keys must be non-empty strings" });
         }
         if (key.length > MAX_USER_PROPERTY_KEY_LENGTH) {
           return reply.code(400).send({ error: `Property key "${key}" exceeds max length of ${MAX_USER_PROPERTY_KEY_LENGTH}` });
+        }
+        if (rejectReservedKeys && isReservedPropertyKey(key)) {
+          return reply.code(400).send({ error: `Property key "${key}" is reserved and cannot be written with a web client key` });
         }
         if (typeof value !== "string") {
           return reply.code(400).send({ error: `Property value for "${key}" must be a string` });
@@ -59,6 +77,11 @@ export async function userPropertiesRoutes(app: FastifyInstance) {
       if (!project_id) {
         return reply.code(400).send({ error: "App not found" });
       }
+
+      // A request that arrives after the claim still carries the anonymous id.
+      // Write to the real user, or the upsert creates an orphan anonymous row.
+      const claimMap = await resolveClaimedUserIds(app.db, project_id, [incomingUserId]);
+      const user_id = claimMap.get(incomingUserId) ?? incomingUserId;
 
       // Upsert properties (single DB round-trip, race-condition safe)
       if (Object.keys(toSet).length > 0) {
@@ -98,9 +121,12 @@ export async function userPropertiesRoutes(app: FastifyInstance) {
         });
       }
 
+      // A client key ships inside an app or a web page, so it must not read a
+      // user's properties back. No SDK uses the echo.
+      const isClientKey = auth.type === "api_key" && auth.key_type === "client";
       return {
         updated: true,
-        properties: merged,
+        properties: isClientKey ? {} : merged,
       } satisfies SetUserPropertiesResponse;
     }
   );

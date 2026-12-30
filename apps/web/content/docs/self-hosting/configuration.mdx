@@ -36,6 +36,9 @@ The API server auto-loads `.env` via dotenv on startup. The web dashboard reads 
 | `APNS_TEAM_ID` | (empty) | Apple Developer team id (10-char). |
 | `APNS_KEY_P8` | (empty) | Full PEM contents of the `.p8` key downloaded from Apple Developer. Wrap in double quotes in `.env` — dotenv 16 preserves real newlines inside quoted values. Treat as a secret. |
 | `APNS_BUNDLE_ID` | (empty) | Bundle id of the iOS app (e.g., `com.owlmetry.dashboard`). Sent as `apns-topic` on every push. |
+| `CLIENT_IP_HEADER` | (empty) | Request header that carries the visitor's address, for per-visitor rate limits of web apps. One of `cf-connecting-ip`, `x-real-ip`, `true-client-ip`, `fly-client-ip`. Set it only as described in [Client IP and rate limits](#client-ip-and-rate-limits). |
+| `TRUSTED_PROXY_PEERS` | `127.0.0.1,::1,::ffff:127.0.0.1` | Comma-separated addresses of the reverse proxies that may set `CLIENT_IP_HEADER`. Replaces the default list. Exact addresses only, no CIDR ranges. |
+| `RATE_LIMIT_WEB_KEY_MULTIPLIER` | `10` | Total rate limit of one web client key, as a multiple of the normal per-key limit (100 burst, 10 per second). Values are clamped to 1-100. |
 
 ## Example `.env` file
 
@@ -66,6 +69,9 @@ APNS_KEY_P8="-----BEGIN PRIVATE KEY-----
 ...multi-line PEM contents...
 -----END PRIVATE KEY-----"
 APNS_BUNDLE_ID=com.yourdomain.app
+
+# Per-visitor rate limits for web apps (optional; read "Client IP and rate limits" first)
+# CLIENT_IP_HEADER=cf-connecting-ip
 ```
 
 ## Migration note
@@ -97,6 +103,62 @@ When `MAX_DATABASE_SIZE_GB` is set to a positive value:
 4. If only the current month's partition remains and the database is still over the limit, row-level deletion is used as a fallback.
 
 Set this to a value safely below your disk capacity (e.g., `8` for a 25 GB disk) to prevent the server from running out of storage.
+
+## Client IP and rate limits
+
+The client key of a `web` app is public, and every visitor of the site shares it. The server can limit each visitor separately, but only when it knows the visitor's address. Behind a reverse proxy, that address arrives in a request header. See [Rate limiting](/docs/api-reference#rate-limiting) for the limits.
+
+By default no header is trusted, and all visitors of a site share the per-key limits. With the default multiplier, the general limit is 1000 requests at once and 100 per second.
+
+The server reads `CLIENT_IP_HEADER` only when the direct connection comes from an address in `TRUSTED_PROXY_PEERS`. The default covers nginx on the same machine. If your proxy runs on another host, list its address.
+
+`X-Forwarded-For` is not supported, because a caller can add addresses to it. An unsupported name is ignored, and the server logs an error at startup.
+
+### Safe setups
+
+nginx is always the trusted peer, so the header is only as reliable as what nginx receives. A caller that reaches nginx directly can send any `CF-Connecting-IP` value. Use one of these two setups when you are behind Cloudflare:
+
+**A. Only Cloudflare can reach nginx.** Apply the [firewall rules](/docs/self-hosting/deployment#firewall-ufw) that open ports 80 and 443 to the Cloudflare ranges only. Then set:
+
+```bash
+CLIENT_IP_HEADER=cf-connecting-ip
+```
+
+**B. nginx checks the source itself.** Tell nginx to accept `CF-Connecting-IP` only from the Cloudflare ranges. Add this to the `http` block:
+
+```nginx
+# One line for each range in https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/
+set_real_ip_from 173.245.48.0/20;
+# ...
+real_ip_header CF-Connecting-IP;
+```
+
+Keep `proxy_set_header X-Real-IP $remote_addr;` in every server block, as in the [nginx config](/docs/self-hosting/deployment#nginx-reverse-proxy). nginx then overwrites `X-Real-IP` with the checked address. Then set:
+
+```bash
+CLIENT_IP_HEADER=x-real-ip
+```
+
+Without Cloudflare or another proxy in front of nginx, `CLIENT_IP_HEADER=x-real-ip` is enough: nginx sees each visitor directly. Do not use `x-real-ip` behind Cloudflare without the `set_real_ip_from` lines. The header then holds a Cloudflare address, and unrelated visitors share a limit.
+
+### Check the setup
+
+The server logs `client IP header: <name>` or `client IP header: not configured` at startup. To test the full chain, send a request with a web client key:
+
+```bash
+curl -si -X POST https://ingest.yourdomain.com/v1/ingest \
+  -H 'Authorization: Bearer owl_client_...' \
+  -H 'Content-Type: application/json' \
+  -d '{}' | grep -i x-ratelimit-scope
+```
+
+`X-RateLimit-Scope: key+ip` means that the server found the visitor's address. `key` means that it did not. The request itself returns `400`, because it has no events.
+
+Addresses read from the header stay in process memory, for the rate limiter only. The application does not store or log them.
+
+### Choosing the multiplier
+
+`RATE_LIMIT_WEB_KEY_MULTIPLIER` bounds the total traffic of one web client key, whatever the number of addresses. Raise it for a site with many concurrent visitors. The value `1` is the strictest limit (100 burst, 10 per second), and it throttles a site with more than about 50 concurrent visitors.
 
 ## Mobile push (APNs)
 

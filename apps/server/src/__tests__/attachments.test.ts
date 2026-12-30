@@ -6,6 +6,7 @@ import {
   buildApp,
   truncateAll,
   seedTestData,
+  getToken,
   TEST_CLIENT_KEY,
   TEST_AGENT_KEY,
   TEST_SESSION_ID,
@@ -419,14 +420,19 @@ describe("DELETE /v1/attachments/:id", () => {
     const { attachment_id } = response.json();
     await uploadBytes(attachment_id, buf);
 
-    // Soft delete via client key (which has events:write)
     const del = await app.inject({
       method: "DELETE",
       url: `/v1/attachments/${attachment_id}`,
-      headers: { authorization: `Bearer ${TEST_CLIENT_KEY}` },
+      headers: { authorization: `Bearer ${await getToken(app)}` },
     });
-    // Client keys don't have team membership so role check fails; use the user flow instead.
-    expect([200, 403]).toContain(del.statusCode);
+    expect(del.statusCode).toBe(200);
+
+    const lookup = await app.inject({
+      method: "GET",
+      url: `/v1/attachments/${attachment_id}`,
+      headers: { authorization: `Bearer ${TEST_AGENT_KEY}` },
+    });
+    expect(lookup.statusCode).toBe(404);
   });
 });
 

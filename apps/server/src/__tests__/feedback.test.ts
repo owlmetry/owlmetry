@@ -11,10 +11,8 @@ import {
   addTeamMember,
   TEST_CLIENT_KEY,
   TEST_BUNDLE_ID,
+  TEST_DB_URL,
 } from "./setup.js";
-
-const TEST_DB_URL =
-  process.env.TEST_DATABASE_URL || "postgresql://localhost:5432/owlmetry_test";
 
 let app: FastifyInstance;
 let token: string;
